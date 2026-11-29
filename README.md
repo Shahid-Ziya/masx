@@ -4,8 +4,8 @@
 
 Built by **MD SHAHID ZIYA** for **PromptWars Virtual Main Challenge 06: Urban Air Quality Assistant**.
 
+- **Live Demo (Vercel)**: [https://masx.vercel.app](https://masx.vercel.app/)
 - **GitHub Repository**: [https://github.com/Shahid-Ziya/masx](https://github.com/Shahid-Ziya/masx)
-- **Live Demo (Vercel)**: `https://<your-vercel-url>.vercel.app` *(set after `vercel --prod`)*
 
 ---
 
@@ -14,11 +14,11 @@ Built by **MD SHAHID ZIYA** for **PromptWars Virtual Main Challenge 06: Urban Ai
 Across Delhi-NCR, Noida, Patna, Lucknow, Ranchi, Kolkata, and industrial Indian corridors, street-level pollution swings sharply between trapped night/morning inversion hours and clearer afternoon mixing windows. Standard global weather apps fail Indian households in four critical ways:
 
 1. **Wrong Index Scale:** Global apps surface **US AQI**, which systematically reads lower than India's official **CPCB NAQI** — masking Moderate, Poor, and Very Poor days.
-2. **No Diurnal Timing Intelligence:** Showing one daily number misses the 3-hour window when cross-ventilating rooms actually brings in cleaner air instead of street smoke.
-3. **Technical Jargon Instead of Family Actions:** Normal households need clear *Yes / No* guidance (*"Can kids play? Open windows? Dry laundry outside?"*) and affordable room fixes, not atmospheric chemistry charts alone.
+2. **No Diurnal Timing Intelligence:** Showing one daily number misses the cleaner ventilation window when opening rooms actually brings in fresher air instead of street smoke, and ignores realistic morning/evening walk and play timings.
+3. **Technical Jargon Instead of Family Actions:** Households need clear *Yes / No* guidance (*"Can kids play? Open windows? Dry laundry outside?"*) and affordable room fixes, not atmospheric chemistry charts alone.
 4. **AI Hallucination Risk on Health Math:** Asking an LLM to compute AQI or cigarette risks leads to fabricated numbers.
 
-**MASX solves all four** with a **strictly separated hybrid AI architecture**: pure client-side TypeScript computes every AQI, health, CADR, and timing number deterministically, while **Google Gemini** plans, explains, and answers questions in friendly, 8th-grade Indian household English & Hinglish behind a hardened, abuse-resistant serverless proxy.
+**MASX solves all four** with a **strictly separated hybrid AI architecture**: pure client-side TypeScript computes every AQI, health, CADR, and timing number deterministically, while **Google Gemini** plans, explains, and answers questions in plain Indian household English & Hinglish behind a hardened, abuse-resistant serverless proxy.
 
 ---
 
@@ -50,7 +50,7 @@ Across Delhi-NCR, Noida, Patna, Lucknow, Ranchi, Kolkata, and industrial Indian 
 │                Vercel Serverless Proxy (api/gemini.ts)                  │
 │                                                                         │
 │  1. POST-only (405) · Same-Origin (403) · JSON-only (415) · ≤16KB (413) │
-│  2. Two-Tier Per-IP Rate Limit: 5 req/min burst & 20 req/10m (429)      │
+│  2. Lightweight Serverless Guard: 5 req/min burst & 20 req/10m (429)    │
 │  3. Control-Char Strip · Role Check · ≤300 chars · Last 6 msgs · Guard  │
 │  4. Gemini REST API (`GEMINI_MODEL` + automatic Flash fallback chain)   │
 │     • `mode: "plan"` (strict JSON, 650 max tokens, 12s timeout)         │
@@ -72,33 +72,34 @@ Across Delhi-NCR, Noida, Patna, Lucknow, Ranchi, Kolkata, and industrial Indian 
 
 ## 5-Page Application Overview
 
-Responsive **desktop left-sidebar navigation** (`w-64` sticky rail) + **5-tab mobile bottom navigation** (`Today`, `Simulator`, `Family Plan`, `Home Lab`, `Share Card`), synced to URL hash routes (`#today`–`#share`), persistent city storage (`masx_selected_city`), custom Smog Alert thresholds (`150+ Sensitive`, `200+ Poor`, `300+ Very Poor` in `masx_alert_threshold` with Web Notifications), and a globally mounted **MASX AI** chat drawer:
+Responsive **desktop left-sidebar navigation** (`w-64` sticky rail) + **5-tab mobile bottom navigation** (`Today`, `Simulator`, `Family Plan`, `Home Lab`, `Share Card`), synced to URL hash routes (`#today`–`#share`), persistent city storage (`masx_selected_city`), configurable best-effort browser Smog Alert thresholds (`150+ Sensitive`, `200+ Poor`, `300+ Very Poor` in `masx_alert_threshold` with Web Notifications while open), and a globally mounted **MASX AI** chat drawer:
 
 1. **`Today` (`#today` — `src/pages/TodayPage.tsx`, `HeroCards.tsx`, `SmogCurve.tsx`)**
-   - **Official CPCB NAQI Gauge & Tomorrow Outlook:** Computes official NAQI across 6 pollutants (`PM2.5`, `PM10`, `NO₂`, `O₃`, `SO₂`, `CO`), displays tomorrow's forecast delta (from Open-Meteo hours `24–47`), and compares side-by-side against US AQI.
-   - **CAQM GRAP Schedule (29 Sept 2026) & Citizen Charter:** Displays Stage I–IV badges (`201–300`, `301–400`, `401–450`, `>450`), a Stage III/IV emergency banner above AQI `400`, and an expandable official **Citizen Charter Do's & Don'ts**.
+   - **Official CPCB NAQI Gauge & Tomorrow Outlook:** Computes official NAQI across 6 pollutants (`PM2.5`, `PM10`, `NO₂`, `O₃`, `SO₂`, `CO`), displays tomorrow's **PM2.5-led estimate** & delta (from Open-Meteo hours `24–47` compared against today's PM2.5 sub-index), and compares side-by-side against US AQI.
+   - **CAQM GRAP Schedule (29 Sept 2026) & Citizen Charter:** Displays Stage I–IV badges (`201–300`, `301–400`, `401–450`, `>450`), a conditional Stage III/IV emergency banner above AQI `400`, and an expandable official **Citizen Charter Do's & Don'ts**.
    - **Berkeley Earth Cigarette Equivalent & Live Weather:** Translates raw 24h PM2.5 into daily cigarette equivalents (`PM2.5 ÷ 22`) alongside temperature, wind speed, and relative humidity.
-   - **Dynamic Ventilation Windows & `.ics` Calendar Invite:** Dynamically scans all 24 hours via rolling 3-hour PM2.5 averages (`computeSafeWindow`), adapts status subtitles & warnings cleanly across midnight wrap-around (`getWindowStatus`: `active` / `upcoming` / `passed`), and downloads a ready-to-import `MASX_Safe_Window.ics` calendar invite.
+   - **Dynamic Ventilation Windows & `.ics` Calendar Invite:** Dynamically scans all 24 hours via rolling 3-hour PM2.5 averages (`computeSafeWindow`), adapts status subtitles & warnings across midnight wrap-around (`getWindowStatus`: `active` / `upcoming` / `passed`), and downloads an RFC 5545 `MASX_Safe_Window.ics` calendar invite with accurate exclusive `DTEND` UTC timestamps.
    - **"Can We Do This Right Now?" 4-Tile Live Decision Bar:** Combines current IST hour, CPCB AQI band, and strict whole-hour activity bounds (`findBestActivityWindow`: Open Windows `10:00 AM–5:00 PM`, Morning Walk `6:00 AM–9:00 AM`, Evening Walk `5:00 PM–8:00 PM`, Kids Play `8:00 AM–11:00 AM` & `4:00 PM–7:00 PM`, Balcony Drying `9:00 AM–5:00 PM` — never midday walks and never `:30` offsets).
    - **24-Hour Smog Forecast Curve:** Dark-contrast Recharts area graph highlighting peak trap vs cleanest fresh-air hours.
 
 2. **`Simulator` (`#simulator` — `src/pages/SimulatorPage.tsx`, `Simulator.tsx`)**
-   - Interactive 5-toggle **Choice-to-Impact Dose Simulator** (Fitted N95/FFP2, Commute swap to Metro/Carpool/WFH, Room HEPA / DIY H13, Timing Shift, Wet Mop + Exhaust + No Incense) updating cigarettes/day, annual CO₂ kg avoided, Clean Air Score, and **30-Day Pack Projection**.
-   - **Indian Commute Showdown:** Side-by-side PM2.5 plume exposure (`1.25×` Petrol 2W down to `0.40×` Metro and `0×` WFH) and daily commute CO₂ comparison.
+   - Interactive 5-toggle **Choice-to-Impact Dose Simulator** (Fitted N95/FFP2, Commute swap to Metro/Carpool/WFH, Room HEPA / DIY H13, Timing Shift, Wet Mop + Exhaust + No Incense) updating cigarettes/day, annual CO₂ kg avoided, Clean Air Score, and **30-Day Cigarette-Equivalent Exposure** (labelled explicitly as an illustrative PM2.5 equivalence, not clinical lung-damage prediction).
+   - **5-Mode Indian Commute Showdown:** Side-by-side PM2.5 plume exposure and daily round-trip CO₂ comparison across **Petrol 2-Wheeler**, **Open Auto**, **Petrol Car**, **Metro**, and **Work From Home** with transparent estimate assumptions.
 
 3. **`Family Plan` (`#family` — `src/pages/FamilyPlanPage.tsx`, `Customizer.tsx`, `ActionHub.tsx`)**
-   - Household profiler (Kids, Seniors, Asthma/Cardiac, Commuters, round-trip km, LPG vs Biomass fuel, room dimensions, purifier budget tier) wired to Gemini `mode: "plan"` to generate structured daily checklists, group-specific protection cards, indoor hacks, and sustainable swaps.
+   - **Household Profiler & Personalized Plan:** Captures household members (Kids, Seniors, Asthma/Cardiac, Commuters), round-trip km, LPG vs Biomass fuel, room dimensions, and purifier budget tier, wired to Gemini `mode: "plan"` for checkable daily routines, group-specific protection cards, indoor hacks, and sustainable swaps.
+   - **"Someone Feeling Unwell?" Quick-Action Guidance:** Non-diagnostic comfort steps for mild eye/throat/headache irritation, explicit prompt-medical-assessment warning for **Chest Tightness / Wheezing**, and a static **Indian Emergency Strip (`108 / 112`)**.
 
 4. **`Home Lab` (`#lab` — `src/pages/HomeLabPage.tsx`, `DiyHepaCard.tsx`)**
    - **Room CADR Calculator & ₹1,965 DIY H13 HEPA Guide:** Sizes target airflow (`sq ft × ceiling ft × 0.0283168` at 4.5 ACH) and itemizes the ₹1,965 DIY exhaust-fan + H13 HEPA build with mandatory particle-only safety caveat.
-   - **Indian Home Pollution Audit Checklist** (wet mopping vs jhadu, kitchen tadka exhaust, skipping agarbatti/coils, damp-towel door sealing).
-   - **Civic Action Card ("Report Local Smoke or Dust"):** Direct external links to CPCB's **Sameer App** (Play Store) and **CPCB National AQI Portal**.
+   - **Indian Home Pollution Audit Checklist:** Interactive household toggles (wet mopping vs jhadu, kitchen tadka exhaust, skipping agarbatti/coils on Very Poor+ days, damp-towel under-door sealing).
+   - **Civic Action Card ("Report Local Smoke or Dust"):** Direct external links to CPCB's **Sameer App** (Google Play) and **CPCB National AQI Portal**.
 
 5. **`Share Card` (`#share` — `src/pages/SharePage.tsx`)**
-   - Client-side `1080×1080` HTML Canvas poster generator (`MASX_Air_Alert_<City>.png`), one-click English & Hinglish WhatsApp family alert copy, and printable Fridge Sheet (`window.print()`).
+   - Client-side `1080×1080` native HTML5 `<canvas>` poster generator (`MASX_Air_Alert_<City>.png`), one-click English & Hinglish WhatsApp family alert copy, and printable Fridge Sheet (`window.print()` with `@media print` cleanup).
 
 6. **Global `MASX AI` Chat (`src/components/ChatDrawer.tsx`)**
-   - Persistent assistant seeded with live city metrics and India-specific starter prompts, protected by an English + Hinglish domain filter (`isAirQualityRelated`) so off-topic prompts never waste Gemini API quota.
+   - Persistent assistant seeded with live city metrics and India-specific starter prompts, protected by an English + Hinglish domain filter (`isAirQualityRelated`) on both client and server so off-topic prompts never waste Gemini API quota.
 
 ---
 
@@ -109,7 +110,7 @@ Responsive **desktop left-sidebar navigation** (`w-64` sticky rail) + **5-tab mo
 | **API Key Isolation** | Read solely from `process.env.GEMINI_API_KEY` (never `VITE_`) | Zero keys in `dist/` bundle |
 | **Method & Same-Origin** | `POST`-only + `Origin` vs `Host` verification (`localhost` dev allowed) | `405` / `403 forbidden_origin` |
 | **Payload & Content-Type** | Requires `application/json` and body `≤ 16 KB` | `415` / `413 payload_too_large` |
-| **Two-Tier Per-IP Rate Limit** | Sliding window over valid `x-forwarded-for`: **5 req/1m** burst & **20 req/10m** | `429` + `Retry-After` header |
+| **Lightweight Serverless Guard** | In-memory per-IP sliding window over `x-forwarded-for`: **5 req/1m** burst & **20 req/10m** *(per warm instance; swappable to Upstash Redis / Vercel KV for multi-region scale)* | `429` + `Retry-After` header |
 | **Schema & Injection Guard** | Strict `plan \| chat` mode, `user \| assistant` role check, control-char strip, `300`-char msg cap, last `6` msgs | `400` invalid input |
 | **Pre-LLM Topic Guard** | Runs `isAirQualityRelated()` server-side (English + Hinglish keywords + prompt-injection patterns) before Gemini call | `200` scope refusal (`0` tokens used) |
 | **Token & Timeout Caps** | `maxOutputTokens`: `650` (`plan`), `320` (`chat`); `12s` upstream `AbortController`; generic exception messages | Safe fallback (`proxy_exception`) |
@@ -139,7 +140,7 @@ Responsive **desktop left-sidebar navigation** (`w-64` sticky rail) + **5-tab mo
 ```text
 masx/
 ├── api/
-│   └── gemini.ts                 # Hardened Gemini proxy (rate limits, topic guard, plan + chat)
+│   └── gemini.ts                 # Hardened Gemini proxy (serverless guard, topic guard, plan + chat)
 ├── src/
 │   ├── components/               # TopBar sidebar/nav, HeroCards, SmogCurve, Simulator, Customizer,
 │   │                             # ActionHub, DiyHepaCard, ChatDrawer, StatusPill, Footer, ExpandableDetail
@@ -193,7 +194,7 @@ npx vercel dev
 ```bash
 npx tsc --noEmit
 npm run build
-vercel --prod
+npx vercel --prod
 ```
 
 Configure `GEMINI_API_KEY` and `GEMINI_MODEL` inside **Vercel Dashboard → Project Settings → Environment Variables**.
@@ -203,7 +204,7 @@ Configure `GEMINI_API_KEY` and `GEMINI_MODEL` inside **Vercel Dashboard → Proj
 ## Verification Summary
 
 - [x] `npx tsc --noEmit` & `npm run build` pass cleanly with `0` errors
-- [x] Client JS bundle scan confirms `0` API keys exposed
+- [x] Client JS bundle & full Git history scan confirms `0` API keys exposed
 - [x] Midnight wrap-around `getWindowStatus()`, whole-hour activity bounds, and dynamic `HeroCards` subtitles verified in headless Chrome
 - [x] Custom Smog Alert thresholds (`150+`, `200+`, `300+`) persisted in `localStorage` (`masx_alert_threshold`) and notification intervals verified
 - [x] Serverless guards (`405`, `403`, `415`, `413`, `400`, `429 + Retry-After`, server-side off-topic refusal, live Gemini `plan` + `chat`) verified end-to-end
