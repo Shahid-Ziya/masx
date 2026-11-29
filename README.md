@@ -5,7 +5,7 @@
 Built for **PromptWars Virtual Main Challenge 06: Urban Air Quality Assistant**.
 
 - **Live Demo (Vercel)**: `https://<your-vercel-url>.vercel.app`
-- **GitHub Repository**: `https://github.com/<your-username>/masx`
+- **GitHub Repository**: `https://github.com/Shahid-Ziya/masx`
 
 ---
 
@@ -51,7 +51,7 @@ Every winter across North and East India (Delhi-NCR, Noida, Patna, Lucknow, Kolk
 ## Local Setup
 
 ```bash
-git clone https://github.com/<your-username>/masx.git
+git clone https://github.com/Shahid-Ziya/masx.git
 cd masx
 npm install
 npx vercel dev

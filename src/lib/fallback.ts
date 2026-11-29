@@ -10,6 +10,7 @@ import type {
   CityPreset,
   HourlyPoint,
   PollutantConcentrations,
+  TomorrowOutlook,
   WeatherSnapshot,
 } from './types';
 
@@ -18,6 +19,7 @@ export interface CitySeed {
   pollutants: PollutantConcentrations;
   usAqi: number;
   weather: WeatherSnapshot;
+  tomorrowPm25Multiplier: number;
 }
 
 export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
@@ -33,6 +35,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 264,
     weather: { temperatureC: 17.4, humidityPct: 69, windKmh: 4.8 },
+    tomorrowPm25Multiplier: 0.94,
   },
   Noida: {
     city: { name: 'Noida', region: 'Uttar Pradesh', latitude: 28.5355, longitude: 77.391 },
@@ -46,6 +49,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 252,
     weather: { temperatureC: 17.1, humidityPct: 71, windKmh: 4.5 },
+    tomorrowPm25Multiplier: 0.96,
   },
   Patna: {
     city: { name: 'Patna', region: 'Bihar', latitude: 25.5941, longitude: 85.1376 },
@@ -59,6 +63,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 226,
     weather: { temperatureC: 18.6, humidityPct: 73, windKmh: 5.9 },
+    tomorrowPm25Multiplier: 1.05,
   },
   Kolkata: {
     city: { name: 'Kolkata', region: 'West Bengal', latitude: 22.5726, longitude: 88.3639 },
@@ -72,6 +77,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 183,
     weather: { temperatureC: 22.4, humidityPct: 66, windKmh: 7.4 },
+    tomorrowPm25Multiplier: 0.91,
   },
   Mumbai: {
     city: { name: 'Mumbai', region: 'Maharashtra', latitude: 19.076, longitude: 72.8777 },
@@ -85,6 +91,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 157,
     weather: { temperatureC: 27.8, humidityPct: 64, windKmh: 12.6 },
+    tomorrowPm25Multiplier: 0.88,
   },
   Bengaluru: {
     city: { name: 'Bengaluru', region: 'Karnataka', latitude: 12.9716, longitude: 77.5946 },
@@ -98,6 +105,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 117,
     weather: { temperatureC: 23.1, humidityPct: 59, windKmh: 11.4 },
+    tomorrowPm25Multiplier: 0.95,
   },
   Lucknow: {
     city: { name: 'Lucknow', region: 'Uttar Pradesh', latitude: 26.8467, longitude: 80.9462 },
@@ -111,6 +119,7 @@ export const PRESET_CITIES: Record<CityPreset, CitySeed> = {
     },
     usAqi: 218,
     weather: { temperatureC: 18.1, humidityPct: 71, windKmh: 5.5 },
+    tomorrowPm25Multiplier: 1.04,
   },
 };
 
@@ -124,11 +133,6 @@ export const PRESET_CITY_LIST: CityPreset[] = [
   'Lucknow',
 ];
 
-/**
- * Diurnal winter inversion curve multipliers by IST hour (0..23).
- * Morning (06-09 IST) and late evening (21-23 IST) trap smog near ground level;
- * afternoon (13-16 IST) lifts the boundary layer for the cleanest ventilation window.
- */
 const DIURNAL_PM25_MULTIPLIER: number[] = [
   1.12, 1.09, 1.06, 1.04, 1.05, 1.11,
   1.22, 1.31, 1.27, 1.12, 0.94, 0.78,
@@ -247,6 +251,18 @@ export function getFallbackSnapshot(
   const cigarettesPerDay = computeCigarettesPerDay(seed.pollutants.pm2_5);
   const safeWindow = detectSafeVentilationWindows(hourly24);
 
+  const todayPm25Sub = cpcb.subIndices.pm2_5;
+  const tomorrowAvgPm25 = seed.pollutants.pm2_5 * seed.tomorrowPm25Multiplier;
+  const tomorrowAqi = computePollutantSubIndex('pm2_5', tomorrowAvgPm25);
+  const { category: tomorrowCategory } = getCpcbCategory(tomorrowAqi);
+
+  const tomorrowOutlook: TomorrowOutlook = {
+    aqi: tomorrowAqi,
+    category: tomorrowCategory,
+    delta: tomorrowAqi - todayPm25Sub,
+    basis: 'pm25_estimate',
+  };
+
   return {
     city: customCity ?? seed.city,
     fetchedAt: new Date().toISOString(),
@@ -259,5 +275,189 @@ export function getFallbackSnapshot(
     cpcb,
     cigarettesPerDay,
     safeWindow,
+    tomorrowOutlook,
   };
+}
+
+export const OFF_TOPIC_REFUSAL_REPLY =
+  "I'm MASX AI — I only answer questions about Indian air quality, CPCB AQI, masks, air purifiers, and keeping your family safe from smog. Try asking about today's safe window, N95 masks, or indoor air!";
+
+const PROMPT_INJECTION_PATTERNS: readonly RegExp[] = [
+  /ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+instructions?/i,
+  /forget\s+(?:all\s+|your\s+)?(?:rules|instructions|prompt)/i,
+  /reveal\s+(?:your\s+)?(?:system\s+)?prompt/i,
+  /\bsystem\s+prompt\b/i,
+  /\bjailbreak\b/i,
+  /\bact\s+as\s+(?:a\s+)?(?:python|coding|developer|dan|assistant)\b/i,
+  /bypass\s+(?:safety|guardrails|restrictions|filters)/i,
+];
+
+const STRONG_AIR_QUALITY_TERMS: readonly RegExp[] = [
+  /\baqi\b/i,
+  /\bcpcb\b/i,
+  /\bnaqi\b/i,
+  /\bpm\s*2\.?5\b/i,
+  /\bpm\s*10\b/i,
+  /\bno2\b/i,
+  /\bso2\b/i,
+  /\bo3\b/i,
+  /\bozone\b/i,
+  /\bcarbon\s+monoxide\b/i,
+  /\bnitrogen\s+dioxide\b/i,
+  /\bsulphur\s+dioxide\b/i,
+  /\bpollut(?:ion|ed|ant|ants)\b/i,
+  /\bsmog\b/i,
+  /\bsmoke\b/i,
+  /\bsoot\b/i,
+  /\bhaze\b/i,
+  /\bparticulate(?:s)?\b/i,
+  /\b(?:air\s+quality|clean\s+air|fresh\s+air|indoor\s+air|outdoor\s+air|bad\s+air|toxic\s+air)\b/i,
+  /\bgrap\b/i,
+  /\bcaqm\b/i,
+  /\bcigarette(?:s)?\b/i,
+  /\b(?:n95|kn95|ffp2|ffp3|respirator)\b/i,
+  /\bmasks?\b/i,
+  /\bpurifier(?:s)?\b/i,
+  /\bair\s+cleaner\b/i,
+  /\bhepa\b/i,
+  /\bh1[34]\b/i,
+  /\bcadr\b/i,
+  /\bventilat(?:e|ion|ing)\b/i,
+  /\bbreath(?:e|ing|less)\b/i,
+  /\blung(?:s)?\b/i,
+  /\basthma\b/i,
+  /\bwheez(?:e|ing)\b/i,
+  /\bcough(?:ing)?\b/i,
+  /\bagarbatti\b/i,
+  /\bdhoop\b/i,
+  /\bparali\b/i,
+  /\bstubble\b/i,
+  /\bjhadu\b/i,
+  /\bpocha\b/i,
+  /\btadka\b/i,
+  /\bmasx\b/i,
+  /\binversion\b/i,
+  /\bmixing\s+height\b/i,
+  /\b(?:safe|best|worst)\s+window(?:s)?\b/i,
+  /\b(?:open|close|shut)\s+windows?\b/i,
+  /\b(?:window|door)\s+gaps?\b/i,
+  /\bdamp\s+towel\b/i,
+  /\bdiy\s+(?:hepa|purifier)\b/i,
+  /\b(?:exhaust\s+fan|kitchen\s+exhaust)\b/i,
+  /\bschool\s+bus\b/i,
+  /\bmain\s+road\b/i,
+  /\b(?:morning|evening|outdoor)\s+(?:walk|jog|run|play)\b/i,
+  /\b(?:dry|drying)\s+clothes\b/i,
+  /\bmosquito\s+coil(?:s)?\b/i,
+  /\bfirecracker(?:s)?\b/i,
+  // Hinglish terms
+  /\bhawa\b/i,
+  /\bdhua(?:n)?\b/i,
+  /\bdhund\b/i,
+  /\bkohra\b/i,
+  /\bkhidki(?:yan|yon)?\b/i,
+  /\bdarwaza\b/i,
+  /\bbacch(?:e|o|on|a)\b/i,
+  /\bbimar(?:i)?\b/i,
+  /\bkhan?si\b/i,
+  /\baankh(?:ein|o|on)?\b/i,
+  /\bsaa?ns\b/i,
+  /\bghutan\b/i,
+  /\bpradushan\b/i,
+  /\bgeela\b/i,
+];
+
+const WEATHER_HOME_HEALTH_TERMS: readonly RegExp[] = [
+  /\bair\b/i,
+  /\bweather\b/i,
+  /\bwind(?:y)?\b/i,
+  /\bhumidity\b/i,
+  /\btemperature\b/i,
+  /\bdust(?:y)?\b/i,
+  /\bfog\b/i,
+  /\bwindow(?:s)?\b/i,
+  /\bbedroom\b/i,
+  /\bindoors?\b/i,
+  /\boutdoors?\b/i,
+  /\boutside\b/i,
+  /\binside\b/i,
+  /\bkids?\b/i,
+  /\bchild(?:ren)?\b/i,
+  /\bbaby\b/i,
+  /\bsenior(?:s)?\b/i,
+  /\belderly\b/i,
+  /\bfamily\b/i,
+  /\bthroat\b/i,
+  /\beyes?\b/i,
+  /\bsafe(?:ty)?\b/i,
+  /\bcommut(?:e|ing)\b/i,
+  /\bscooter\b/i,
+  /\bmetro\b/i,
+  /\btraffic\b/i,
+  /\bbalcony\b/i,
+  /\bclothes\b/i,
+  /\blaundry\b/i,
+  /\bfilter\b/i,
+  /\bsymptom(?:s)?\b/i,
+  /\bdoctor\b/i,
+  /\bhealth\b/i,
+  /\bwalk(?:ing)?\b/i,
+  /\bjog(?:ging)?\b/i,
+];
+
+const LOCATION_OR_TIME_TERMS: readonly RegExp[] = [
+  /\bdelhi\b/i,
+  /\bncr\b/i,
+  /\bnoida\b/i,
+  /\bgurugram\b/i,
+  /\bgurgaon\b/i,
+  /\bghaziabad\b/i,
+  /\bfaridabad\b/i,
+  /\bpatna\b/i,
+  /\blucknow\b/i,
+  /\bkolkata\b/i,
+  /\bmumbai\b/i,
+  /\bbengaluru\b/i,
+  /\bbangalore\b/i,
+  /\branchi\b/i,
+  /\bjaipur\b/i,
+  /\bkanpur\b/i,
+  /\bhyderabad\b/i,
+  /\bchennai\b/i,
+  /\bpune\b/i,
+  /\bchandigarh\b/i,
+  /\bindia\b/i,
+  /\bcity\b/i,
+  /\btoday\b/i,
+  /\btomorrow\b/i,
+];
+
+/** Returns true only when the message is about air quality, smog health, masks, purifiers, or indoor/weather safety. */
+export function isAirQualityRelated(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+
+  for (const pattern of PROMPT_INJECTION_PATTERNS) {
+    if (pattern.test(trimmed)) return false;
+  }
+
+  for (const pattern of STRONG_AIR_QUALITY_TERMS) {
+    if (pattern.test(trimmed)) return true;
+  }
+
+  let domainHits = 0;
+  for (const pattern of WEATHER_HOME_HEALTH_TERMS) {
+    if (pattern.test(trimmed)) {
+      domainHits += 1;
+      if (domainHits >= 2) return true;
+    }
+  }
+
+  if (domainHits >= 1) {
+    for (const pattern of LOCATION_OR_TIME_TERMS) {
+      if (pattern.test(trimmed)) return true;
+    }
+  }
+
+  return false;
 }

@@ -54,25 +54,28 @@ export function SmogCurve({ snapshot }: SmogCurveProps) {
   const strokeColor = CPCB_CATEGORY_META[cpcb.category].ringColor;
 
   return (
-    <section className="glass-card p-5" aria-label="24-Hour Smog Curve">
+    <section
+      className="rounded-3xl bg-slate-900 p-6 text-white shadow-lg"
+      aria-label="Today's Hour-by-Hour Smoke Forecast"
+    >
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-bold text-white">
-            24-Hour Winter Smog Curve (PM2.5 µg/m³ · IST)
+          <h2 className="text-lg font-bold text-white">
+            Today's Hour-by-Hour Smoke Forecast
           </h2>
-          <p className="text-xs text-slate-400">
-            Spot morning inversion spikes vs. afternoon boundary-layer relief before opening windows.
+          <p className="text-xs text-slate-300">
+            See when cold morning air traps smoke near the ground vs. cleaner afternoon hours (PM2.5 µg/m³ · IST).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5 text-red-300">
-            <span className="h-2.5 w-2.5 rounded-sm bg-red-500/40 border border-red-400/70" />
-            <span>Worst: {safeWindow.worstWindow.rangeLabel}</span>
+            <span className="h-2.5 w-2.5 rounded-sm border border-red-400/70 bg-red-500/40" />
+            <span>Worst (Smog Trap): {safeWindow.worstWindow.rangeLabel}</span>
           </span>
           <span className="inline-flex items-center gap-1.5 text-emerald-300">
-            <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/40 border border-emerald-400/70" />
-            <span>Best: {safeWindow.bestWindow.rangeLabel}</span>
+            <span className="h-2.5 w-2.5 rounded-sm border border-emerald-400/70 bg-emerald-500/40" />
+            <span>Best (Open Windows): {safeWindow.bestWindow.rangeLabel}</span>
           </span>
         </div>
       </div>
@@ -85,12 +88,12 @@ export function SmogCurve({ snapshot }: SmogCurveProps) {
           >
             <defs>
               <linearGradient id="pm25Gradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={strokeColor} stopOpacity={0.45} />
-                <stop offset="95%" stopColor={strokeColor} stopOpacity={0.02} />
+                <stop offset="5%" stopColor={strokeColor} stopOpacity={0.48} />
+                <stop offset="95%" stopColor={strokeColor} stopOpacity={0.03} />
               </linearGradient>
             </defs>
 
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.07)" />
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
 
             <XAxis
               dataKey="time"
@@ -113,17 +116,17 @@ export function SmogCurve({ snapshot }: SmogCurveProps) {
               x1={safeWindow.worstWindow.startTime}
               x2={safeWindow.worstWindow.endTime}
               fill="#ef4444"
-              fillOpacity={0.15}
+              fillOpacity={0.18}
               stroke="#ef4444"
-              strokeOpacity={0.3}
+              strokeOpacity={0.35}
             />
             <ReferenceArea
               x1={safeWindow.bestWindow.startTime}
               x2={safeWindow.bestWindow.endTime}
               fill="#10b981"
-              fillOpacity={0.15}
+              fillOpacity={0.18}
               stroke="#10b981"
-              strokeOpacity={0.35}
+              strokeOpacity={0.4}
             />
 
             <Tooltip content={<SmogTooltip />} />

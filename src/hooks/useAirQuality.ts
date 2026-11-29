@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { computeCpcbAqi, computePollutantSubIndex, getCpcbCategory, safePositiveNumber } from '../lib/aqi';
+import { toast } from 'sonner';
+import {
+  computeCpcbAqi,
+  computePollutantSubIndex,
+  getCpcbCategory,
+  safePositiveNumber,
+} from '../lib/aqi';
 import {
   findNearestCitySeed,
   getFallbackSnapshot,
   PRESET_CITIES,
+  PRESET_CITY_LIST,
 } from '../lib/fallback';
 import {
   computeCigarettesPerDay,
@@ -16,10 +23,18 @@ import type {
   CityPreset,
   HourlyPoint,
   PollutantConcentrations,
+  TomorrowOutlook,
 } from '../lib/types';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 6000;
+const FETCH_TIMEOUT_MS = 5000;
+const SELECTED_CITY_KEY = 'masx_selected_city';
+
+interface StoredCityPayload {
+  name: string;
+  lat: number;
+  lon: number;
+}
 
 interface CachedEntry {
   savedAt: number;
@@ -70,16 +85,87 @@ interface GeocodingResponse {
   }>;
 }
 
+function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function saveSelectedCity(city: CityLocation): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!city.name || city.name.toLowerCase().startsWith('your location')) {
+      return;
+    }
+    const payload: StoredCityPayload = {
+      name: city.name,
+      lat: city.latitude,
+      lon: city.longitude,
+    };
+    localStorage.setItem(SELECTED_CITY_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors in private/restricted browsers.
+  }
+}
+
+function readInitialCity(): CityLocation {
+  if (typeof window === 'undefined') return PRESET_CITIES.Delhi.city;
+  try {
+    const raw = localStorage.getItem(SELECTED_CITY_KEY);
+    if (!raw || !raw.trim()) return PRESET_CITIES.Delhi.city;
+
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed) as Partial<StoredCityPayload>;
+      if (
+        typeof parsed.name === 'string' &&
+        parsed.name.trim() &&
+        typeof parsed.lat === 'number' &&
+        Number.isFinite(parsed.lat) &&
+        typeof parsed.lon === 'number' &&
+        Number.isFinite(parsed.lon)
+      ) {
+        const presetMatch = PRESET_CITY_LIST.find(
+          (p) => p.toLowerCase() === parsed.name!.trim().toLowerCase(),
+        );
+        return {
+          name: parsed.name.trim(),
+          region: presetMatch ? PRESET_CITIES[presetMatch].city.region : undefined,
+          latitude: parsed.lat,
+          longitude: parsed.lon,
+        };
+      }
+    } else {
+      const presetMatch = PRESET_CITY_LIST.find(
+        (p) => p.toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (presetMatch) {
+        return PRESET_CITIES[presetMatch].city;
+      }
+      return getFallbackSnapshot(trimmed).city;
+    }
+  } catch {
+    // Ignore malformed JSON or restricted storage.
+  }
+  return PRESET_CITIES.Delhi.city;
+}
+
 function getCacheKey(lat: number, lon: number): string {
   return `masx:aq:${lat.toFixed(2)},${lon.toFixed(2)}`;
 }
 
 function readCachedSnapshot(lat: number, lon: number): AirQualitySnapshot | null {
+  if (typeof window === 'undefined') return null;
   try {
     const raw = sessionStorage.getItem(getCacheKey(lat, lon));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedEntry;
-    if (!parsed || typeof parsed.savedAt !== 'number' || !parsed.snapshot) return null;
+    if (
+      !parsed ||
+      typeof parsed.savedAt !== 'number' ||
+      !parsed.snapshot ||
+      typeof parsed.snapshot.tomorrowOutlook?.aqi !== 'number'
+    ) {
+      return null;
+    }
     if (Date.now() - parsed.savedAt > CACHE_TTL_MS) {
       sessionStorage.removeItem(getCacheKey(lat, lon));
       return null;
@@ -91,7 +177,7 @@ function readCachedSnapshot(lat: number, lon: number): AirQualitySnapshot | null
 }
 
 function writeCachedSnapshot(lat: number, lon: number, snapshot: AirQualitySnapshot): void {
-  if (snapshot.isFallback) return;
+  if (typeof window === 'undefined' || snapshot.isFallback) return;
   try {
     const entry: CachedEntry = { savedAt: Date.now(), snapshot };
     sessionStorage.setItem(getCacheKey(lat, lon), JSON.stringify(entry));
@@ -195,19 +281,73 @@ function buildHourly24(
   return result;
 }
 
+/**
+ * Computes Tomorrow's Outlook exclusively from hours 24–47 of the full 48h IST array.
+ * Falls back to today's PM2.5 sub-index if forecast hours 24–47 contain no valid readings.
+ */
+function computeTomorrowOutlook(
+  hourlyPm25All48: Array<number | null> | undefined,
+  todayPm25SubIndex: number,
+): TomorrowOutlook {
+  const safeTodayPmSub = Number.isFinite(todayPm25SubIndex) ? todayPm25SubIndex : 100;
+  const tomorrowValues = (hourlyPm25All48 ?? [])
+    .slice(24, 48)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0);
+
+  let tomorrowAqi = safeTodayPmSub;
+  if (tomorrowValues.length > 0) {
+    const avgPm25 =
+      tomorrowValues.reduce((sum, val) => sum + val, 0) / tomorrowValues.length;
+    tomorrowAqi = computePollutantSubIndex('pm2_5', avgPm25);
+  }
+
+  const { category } = getCpcbCategory(tomorrowAqi);
+  return {
+    aqi: tomorrowAqi,
+    category,
+    delta: tomorrowAqi - safeTodayPmSub,
+    basis: 'pm25_estimate',
+  };
+}
+
 export function useAirQuality() {
+  // Read saved city BEFORE initializing snapshot state and BEFORE initial fetch effect.
+  const initialCityRef = useRef<CityLocation>(readInitialCity());
   const [snapshot, setSnapshot] = useState<AirQualitySnapshot>(() => {
-    const delhi = PRESET_CITIES.Delhi.city;
-    return readCachedSnapshot(delhi.latitude, delhi.longitude) ?? getFallbackSnapshot('Delhi');
+    const initial = initialCityRef.current;
+    return (
+      readCachedSnapshot(initial.latitude, initial.longitude) ??
+      getFallbackSnapshot(initial)
+    );
   });
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const activeRequestId = useRef(0);
 
   const loadLocation = useCallback(
-    async (city: CityLocation, options?: { bypassCache?: boolean }) => {
+    async (
+      city: CityLocation,
+      options?: { bypassCache?: boolean; persist?: boolean },
+    ) => {
       const requestId = ++activeRequestId.current;
       setGpsStatus(null);
+
+      if (options?.persist !== false) {
+        saveSelectedCity(city);
+      }
+
+      if (isBrowserOffline()) {
+        const offlineSnapshot = getFallbackSnapshot(
+          city.name,
+          "You're offline — showing saved snapshot",
+        );
+        setSnapshot(offlineSnapshot);
+        setIsLoading(false);
+        toast.info("You're offline — showing saved snapshot", {
+          id: 'offline-aq-toast',
+        });
+        return;
+      }
 
       if (!options?.bypassCache) {
         const cached = readCachedSnapshot(city.latitude, city.longitude);
@@ -224,8 +364,8 @@ export function useAirQuality() {
 
       try {
         const [aqResult, wxResult] = await Promise.allSettled([
-          fetchJsonWithTimeout<OpenMeteoAqResponse>(aqUrl),
-          fetchJsonWithTimeout<OpenMeteoWeatherResponse>(wxUrl),
+          fetchJsonWithTimeout<OpenMeteoAqResponse>(aqUrl, FETCH_TIMEOUT_MS),
+          fetchJsonWithTimeout<OpenMeteoWeatherResponse>(wxUrl, FETCH_TIMEOUT_MS),
         ]);
 
         if (requestId !== activeRequestId.current) return;
@@ -234,10 +374,9 @@ export function useAirQuality() {
           setSnapshot(
             getFallbackSnapshot(
               city,
-              'Open-Meteo unavailable or timed out (>6s) — showing cached snapshot',
+              'Open-Meteo unavailable or timed out (>5s) — showing cached snapshot',
             ),
           );
-          setIsLoading(false);
           return;
         }
 
@@ -274,13 +413,15 @@ export function useAirQuality() {
 
         const hourly24 = buildHourly24(aq, wxData, pollutants.pm2_5, pollutants.pm10);
         const finalHourly =
-          hourly24.length >= 6
-            ? hourly24
-            : getFallbackSnapshot(city).hourly24;
+          hourly24.length >= 6 ? hourly24 : getFallbackSnapshot(city).hourly24;
 
         const cpcb = computeCpcbAqi(pollutants);
         const cigarettesPerDay = computeCigarettesPerDay(pollutants.pm2_5);
         const safeWindow = detectSafeVentilationWindows(finalHourly);
+        const tomorrowOutlook = computeTomorrowOutlook(
+          aq.hourly?.pm2_5,
+          cpcb.subIndices.pm2_5,
+        );
         const usAqi =
           typeof curr.us_aqi === 'number' && Number.isFinite(curr.us_aqi)
             ? Math.round(curr.us_aqi)
@@ -297,6 +438,7 @@ export function useAirQuality() {
           cpcb,
           cigarettesPerDay,
           safeWindow,
+          tomorrowOutlook,
         };
 
         writeCachedSnapshot(city.latitude, city.longitude, liveSnapshot);
@@ -321,7 +463,7 @@ export function useAirQuality() {
   const selectPresetCity = useCallback(
     (preset: CityPreset) => {
       const seed = PRESET_CITIES[preset];
-      void loadLocation(seed.city);
+      void loadLocation(seed.city, { persist: true });
     },
     [loadLocation],
   );
@@ -333,6 +475,10 @@ export function useAirQuality() {
     const localMatches = Object.values(PRESET_CITIES)
       .map((s) => s.city)
       .filter((c) => c.name.toLowerCase().includes(trimmed.toLowerCase()));
+
+    if (isBrowserOffline()) {
+      return localMatches;
+    }
 
     try {
       const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=5&language=en&format=json`;
@@ -367,7 +513,7 @@ export function useAirQuality() {
     message: string;
   }> => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      const msg = 'GPS geolocation is unavailable in this browser. Search any Indian city above.';
+      const msg = 'GPS location is unavailable here. Search any Indian city above.';
       setGpsStatus(msg);
       return { ok: false, message: msg };
     }
@@ -379,18 +525,21 @@ export function useAirQuality() {
           const lat = Number(pos.coords.latitude.toFixed(4));
           const lon = Number(pos.coords.longitude.toFixed(4));
           const nearest = findNearestCitySeed(lat, lon);
-          const distDeg = Math.hypot(nearest.city.latitude - lat, nearest.city.longitude - lon);
-          const label =
-            distDeg < 0.45
-              ? `${nearest.city.name} (GPS)`
-              : `Your Location (${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E)`;
+          const distDeg = Math.hypot(
+            nearest.city.latitude - lat,
+            nearest.city.longitude - lon,
+          );
+          const resolvedRealCity = distDeg < 0.45;
+          const label = resolvedRealCity
+            ? nearest.city.name
+            : `Your location (${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E)`;
           const loc: CityLocation = {
             name: label,
-            region: distDeg < 0.45 ? nearest.city.region : 'India GPS',
+            region: resolvedRealCity ? nearest.city.region : 'India GPS',
             latitude: lat,
             longitude: lon,
           };
-          void loadLocation(loc, { bypassCache: true });
+          void loadLocation(loc, { bypassCache: true, persist: resolvedRealCity });
           const msg = `Located ${label}`;
           setGpsStatus(msg);
           resolve({ ok: true, message: msg });
@@ -399,22 +548,23 @@ export function useAirQuality() {
           setIsLoading(false);
           const msg =
             err.code === err.PERMISSION_DENIED
-              ? 'Location permission denied — keeping current city. You can search any city above.'
-              : 'Unable to determine GPS fix — showing current city snapshot.';
+              ? 'Location permission denied — keeping current city.'
+              : 'Unable to determine GPS location — keeping current city.';
           setGpsStatus(msg);
           resolve({ ok: false, message: msg });
         },
-        { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 },
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: 300000 },
       );
     });
   }, [loadLocation]);
 
   const refresh = useCallback(() => {
-    void loadLocation(snapshot.city, { bypassCache: true });
+    const isGenericGps = snapshot.city.name.toLowerCase().startsWith('your location');
+    void loadLocation(snapshot.city, { bypassCache: true, persist: !isGenericGps });
   }, [loadLocation, snapshot.city]);
 
   useEffect(() => {
-    void loadLocation(PRESET_CITIES.Delhi.city);
+    void loadLocation(initialCityRef.current, { persist: false });
   }, [loadLocation]);
 
   return {

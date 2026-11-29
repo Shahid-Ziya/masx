@@ -16,29 +16,48 @@ export function useGeminiPlan(context: PlanContextPayload, autoKey: string) {
   const latestContextRef = useRef<PlanContextPayload>(context);
   latestContextRef.current = context;
 
-  const generatePlan = useCallback(async (overrideContext?: PlanContextPayload) => {
-    const targetContext = overrideContext ?? latestContextRef.current;
+  const generatePlan = useCallback(
+    async (overrideContext?: PlanContextPayload): Promise<'gemini' | 'offline' | 'aborted'> => {
+      const targetContext = overrideContext ?? latestContextRef.current;
 
-    if (abortRef.current) {
-      abortRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    setAiStatus('loading');
-    try {
-      const result = await fetchFamilyPlan(targetContext, controller.signal);
-      if (controller.signal.aborted) return;
-      setPlan(result.plan);
-      setAiStatus(result.source === 'gemini' ? 'live' : 'offline');
-      setActiveModel(result.model);
-      setCheckedIds({});
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      setPlan(generateFallbackPlan(targetContext));
-      setAiStatus('offline');
-    }
-  }, []);
+      setAiStatus('loading');
+      let outcome: 'gemini' | 'offline' | 'aborted' = 'offline';
+
+      try {
+        const result = await fetchFamilyPlan(targetContext, controller.signal);
+        if (controller.signal.aborted) {
+          outcome = 'aborted';
+          return 'aborted';
+        }
+        setPlan(result.plan);
+        setAiStatus(result.source === 'gemini' ? 'live' : 'offline');
+        setActiveModel(result.model);
+        setCheckedIds({});
+        outcome = result.source;
+        return outcome;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError' || controller.signal.aborted) {
+          outcome = 'aborted';
+          return 'aborted';
+        }
+        setPlan(generateFallbackPlan(targetContext));
+        setAiStatus('offline');
+        outcome = 'offline';
+        return 'offline';
+      } finally {
+        if (!controller.signal.aborted && outcome === 'offline') {
+          setAiStatus('offline');
+        }
+      }
+    },
+    [],
+  );
 
   const toggleChecklistItem = useCallback((id: string) => {
     setCheckedIds((prev) => ({
@@ -47,7 +66,6 @@ export function useGeminiPlan(context: PlanContextPayload, autoKey: string) {
     }));
   }, []);
 
-  // Auto-generate plan on initial Delhi load and whenever city/snapshot settles.
   useEffect(() => {
     const timer = setTimeout(() => {
       void generatePlan(latestContextRef.current);

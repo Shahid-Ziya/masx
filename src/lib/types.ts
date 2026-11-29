@@ -1,3 +1,7 @@
+export const VALID_PAGES = ['today', 'simulator', 'family', 'lab', 'share'] as const;
+
+export type PageId = (typeof VALID_PAGES)[number];
+
 export type PollutantKey =
   | 'pm2_5'
   | 'pm10'
@@ -74,6 +78,13 @@ export interface SafeWindowAnalysis {
   explainer: string;
 }
 
+export interface TomorrowOutlook {
+  aqi: number;
+  category: CpcbCategory;
+  delta: number;
+  basis: 'pm25_estimate';
+}
+
 export type CityPreset =
   | 'Delhi'
   | 'Noida'
@@ -108,6 +119,7 @@ export interface AirQualitySnapshot {
   cpcb: CpcbResult;
   cigarettesPerDay: number;
   safeWindow: SafeWindowAnalysis;
+  tomorrowOutlook: TomorrowOutlook;
 }
 
 export type CommuteMode =

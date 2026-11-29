@@ -1,11 +1,35 @@
-import { useEffect, useRef, useState } from 'react';
-import { LocateFixed, RefreshCw, Search, ShieldCheck, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Bell,
+  BellRing,
+  Home,
+  Loader2,
+  LocateFixed,
+  RefreshCw,
+  Search,
+  Share2,
+  ShieldCheck,
+  Sliders,
+  Sun,
+  Users,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { PRESET_CITY_LIST } from '../lib/fallback';
-import type { AiEngineStatus, CityLocation, CityPreset } from '../lib/types';
+import type {
+  AiEngineStatus,
+  CityLocation,
+  CityPreset,
+  CpcbCategory,
+  PageId,
+} from '../lib/types';
 import { StatusPill } from './StatusPill';
 
 interface TopBarProps {
+  activePage: PageId;
+  onNavigate: (page: PageId) => void;
   currentCity: CityLocation;
+  aqi: number;
+  category: CpcbCategory;
   isLoadingData: boolean;
   isFallbackData: boolean;
   aiStatus: AiEngineStatus;
@@ -15,10 +39,161 @@ interface TopBarProps {
   onSearchCities: (query: string) => Promise<CityLocation[]>;
   onUseGps: () => Promise<void>;
   onRefresh: () => void;
+  children?: ReactNode;
+}
+
+function BrandBadge({
+  onNavigate,
+  compact = false,
+}: {
+  onNavigate: (page: PageId) => void;
+  compact?: boolean;
+}) {
+  return (
+    <a
+      href="#today"
+      onClick={(e) => {
+        e.preventDefault();
+        onNavigate('today');
+      }}
+      className="flex items-center gap-2.5"
+    >
+      <div
+        className={`flex shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 shadow-xs ${
+          compact ? 'h-9 w-9' : 'h-10 w-10'
+        }`}
+      >
+        <ShieldCheck className="h-5 w-5 text-emerald-600" />
+      </div>
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className="text-lg font-extrabold tracking-tight text-slate-900">
+            MASX
+          </span>
+          <span
+            className={`rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 ${
+              compact ? 'hidden sm:inline-block' : 'inline-block'
+            }`}
+          >
+            CPCB NAQI
+          </span>
+        </div>
+        <p
+          className={`truncate text-[11px] text-slate-500 ${
+            compact ? 'hidden sm:block' : 'block'
+          }`}
+        >
+          Urban Air Quality Assistant
+        </p>
+      </div>
+    </a>
+  );
+}
+
+function AlertsToggleButton({
+  alertsEnabled,
+  onToggle,
+  fullWidth = false,
+}: {
+  alertsEnabled: boolean;
+  onToggle: () => void;
+  fullWidth?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={alertsEnabled}
+      title={
+        alertsEnabled
+          ? 'Alerts active while MASX is open (click to turn off)'
+          : 'Get browser alert while MASX is open if AQI crosses 300'
+      }
+      className={`inline-flex items-center justify-center gap-1.5 border text-xs font-semibold transition ${
+        fullWidth ? 'w-full rounded-xl px-3 py-2' : 'rounded-full px-2.5 py-1'
+      } ${
+        alertsEnabled
+          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+      }`}
+    >
+      {alertsEnabled ? (
+        <BellRing className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+      ) : (
+        <Bell className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+      )}
+      <span className={fullWidth ? 'inline' : 'hidden sm:inline'}>
+        {alertsEnabled ? 'Alerts On' : 'Enable Smog Alerts'}
+      </span>
+    </button>
+  );
+}
+
+const NAV_ITEMS: Array<{
+  id: PageId;
+  label: string;
+  mobileLabel: string;
+  icon: typeof Sun;
+}> = [
+  { id: 'today', label: 'Today', mobileLabel: 'Today', icon: Sun },
+  { id: 'simulator', label: 'Simulator', mobileLabel: 'Simulator', icon: Sliders },
+  { id: 'family', label: 'Family Plan', mobileLabel: 'Family', icon: Users },
+  { id: 'lab', label: 'Home Lab', mobileLabel: 'Home Lab', icon: Home },
+  { id: 'share', label: 'Share Card', mobileLabel: 'Share', icon: Share2 },
+];
+
+const ALERTS_ENABLED_KEY = 'masx_alerts_enabled';
+const ALERTS_LAST_SENT_KEY = 'masx_alerts_last_sent';
+const ALERT_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const ALERT_THROTTLE_MS = 60 * 60 * 1000;
+
+function readAlertsEnabled(): boolean {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  try {
+    return (
+      localStorage.getItem(ALERTS_ENABLED_KEY) === 'true' &&
+      Notification.permission === 'granted'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function saveAlertsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ALERTS_ENABLED_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore restricted storage.
+  }
+}
+
+function readLastAlertSentMs(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(ALERTS_LAST_SENT_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveLastAlertSentMs(ts: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ALERTS_LAST_SENT_KEY, String(ts));
+  } catch {
+    // Ignore restricted storage.
+  }
 }
 
 export function TopBar({
+  activePage,
+  onNavigate,
   currentCity,
+  aqi,
+  category,
   isLoadingData,
   isFallbackData,
   aiStatus,
@@ -28,12 +203,29 @@ export function TopBar({
   onSearchCities,
   onUseGps,
   onRefresh,
+  children,
 }: TopBarProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CityLocation[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [alertsEnabled, setAlertsEnabled] = useState<boolean>(readAlertsEnabled);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const notificationsSupported =
+    typeof window !== 'undefined' && 'Notification' in window;
+
+  // Keep latest live values in a ref so the 15-minute interval never reads stale closures.
+  const latestReadingsRef = useRef({
+    aqi,
+    category,
+    cityName: currentCity.name,
+  });
+  latestReadingsRef.current = {
+    aqi,
+    category,
+    cityName: currentCity.name,
+  };
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -54,164 +246,309 @@ export function TopBar({
 
     const timer = setTimeout(async () => {
       setIsSearching(true);
-      const found = await onSearchCities(trimmed);
-      setResults(found);
-      setDropdownOpen(found.length > 0);
-      setIsSearching(false);
+      try {
+        const found = await onSearchCities(trimmed);
+        setResults(found);
+        setDropdownOpen(found.length > 0);
+      } finally {
+        setIsSearching(false);
+      }
     }, 300);
 
     return () => clearTimeout(timer);
   }, [query, onSearchCities]);
+
+  useEffect(() => {
+    if (!alertsEnabled || !notificationsSupported) return;
+
+    const checkAndNotify = () => {
+      try {
+        if (Notification.permission !== 'granted') return;
+        const { aqi: liveAqi, category: liveCategory, cityName } =
+          latestReadingsRef.current;
+        if (liveAqi <= 300) return;
+
+        const now = Date.now();
+        const lastSent = readLastAlertSentMs();
+        if (now - lastSent < ALERT_THROTTLE_MS) return;
+
+        new Notification(`MASX Smog Alert — ${cityName}`, {
+          body: `${cityName} CPCB AQI reached ${liveAqi} (${liveCategory}). Keep windows shut and use an N95 outdoors.`,
+        });
+        saveLastAlertSentMs(now);
+      } catch {
+        // Ignore Notification errors on restricted browsers.
+      }
+    };
+
+    const intervalId = window.setInterval(checkAndNotify, ALERT_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(intervalId);
+  }, [alertsEnabled, notificationsSupported]);
+
+  const handleToggleAlerts = async () => {
+    if (!notificationsSupported) {
+      toast.info('Browser notifications are not supported on this device.');
+      return;
+    }
+
+    if (alertsEnabled) {
+      setAlertsEnabled(false);
+      saveAlertsEnabled(false);
+      toast.info('Smog alerts turned off');
+      return;
+    }
+
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === 'granted') {
+        setAlertsEnabled(true);
+        saveAlertsEnabled(true);
+        const { aqi: liveAqi, category: liveCategory, cityName } =
+          latestReadingsRef.current;
+        new Notification('MASX Alerts Active', {
+          body: `${cityName} CPCB AQI is ${liveAqi} (${liveCategory}). We'll alert you while MASX is open if air crosses 300.`,
+        });
+        saveLastAlertSentMs(Date.now());
+      } else {
+        setAlertsEnabled(false);
+        saveAlertsEnabled(false);
+        toast.error('Notifications blocked by browser');
+      }
+    } catch {
+      setAlertsEnabled(false);
+      saveAlertsEnabled(false);
+      toast.error('Notifications blocked by browser');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
     setIsSearching(true);
-    const found = await onSearchCities(trimmed);
-    setIsSearching(false);
-    if (found.length > 0) {
-      onSelectLocation(found[0]);
-      setQuery('');
-      setDropdownOpen(false);
+    try {
+      const found = await onSearchCities(trimmed);
+      if (found.length > 0) {
+        onSelectLocation(found[0]);
+        setQuery('');
+        setDropdownOpen(false);
+      }
+    } finally {
+      setIsSearching(false);
     }
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0f172a]/85 backdrop-blur-xl">
-      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/15 shadow-[0_0_20px_rgba(16,185,129,0.2)]">
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-lg font-bold tracking-tight text-white">
-                    MASX
-                  </span>
-                  <span className="hidden rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-block">
-                    CPCB NAQI
-                  </span>
+    <>
+      <div className="md:flex md:min-h-screen">
+        {/* Desktop Left Sidebar Navigation (md and up) */}
+        <aside
+          aria-label="Sidebar navigation"
+          className="no-print sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between overflow-y-auto border-r border-slate-200 bg-white md:flex"
+        >
+          {/* Top: Brand */}
+          <div className="border-b border-slate-100 px-5 py-5">
+            <BrandBadge onNavigate={onNavigate} />
+          </div>
+
+          {/* Middle: Vertical Stack of 5 Nav Links */}
+          <nav aria-label="Primary sections" className="flex-1 space-y-1.5 px-3 py-5">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activePage === item.id;
+              return (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(item.id);
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex items-center gap-3 rounded-r-xl border-l-4 px-3.5 py-2.5 text-sm transition ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-50 font-semibold text-emerald-700'
+                      : 'border-transparent font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-emerald-600' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </a>
+              );
+            })}
+          </nav>
+
+          {/* Bottom: Compact AI Status Pill + Smog Alerts Toggle */}
+          <div className="space-y-2.5 border-t border-slate-100 bg-slate-50/70 p-4">
+            <StatusPill aiStatus={aiStatus} isFallbackData={isFallbackData} />
+            {notificationsSupported && (
+              <AlertsToggleButton
+                alertsEnabled={alertsEnabled}
+                onToggle={() => void handleToggleAlerts()}
+                fullWidth
+              />
+            )}
+          </div>
+        </aside>
+
+        {/* Main Content Column (Right side on desktop, full width on mobile) */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Slim Sticky Top Bar: Mobile shows brand + alerts + status + city bar; Desktop shows ONLY City chips, search, GPS & refresh */}
+          <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
+            <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 lg:px-8">
+              {/* Mobile Top Row (< md): Brand + Alerts + AI Status */}
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 md:hidden">
+                <BrandBadge onNavigate={onNavigate} compact />
+                <div className="flex flex-wrap items-center gap-2">
+                  {notificationsSupported && (
+                    <AlertsToggleButton
+                      alertsEnabled={alertsEnabled}
+                      onToggle={() => void handleToggleAlerts()}
+                    />
+                  )}
+                  <StatusPill aiStatus={aiStatus} isFallbackData={isFallbackData} />
                 </div>
-                <p className="text-xs text-slate-400">
-                  Urban Air Quality Assistant · Indian Winter Smog
-                </p>
+              </div>
+
+              {/* City Quick Chips + City Search + GPS + Refresh */}
+              <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Cities:
+                  </span>
+                  {PRESET_CITY_LIST.map((city) => {
+                    const active =
+                      currentCity.name.toLowerCase() === city.toLowerCase() ||
+                      currentCity.name.toLowerCase().startsWith(`${city.toLowerCase()} (`);
+                    return (
+                      <button
+                        key={city}
+                        type="button"
+                        onClick={() => onSelectPreset(city)}
+                        className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                          active
+                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        {city}
+                      </button>
+                    );
+                  })}
+                  {gpsStatus && (
+                    <span className="ml-1 text-xs font-medium text-amber-700">
+                      {gpsStatus}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div ref={containerRef} className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+                    <form onSubmit={handleSubmit} className="relative flex items-center">
+                      <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        onFocus={() => results.length > 0 && setDropdownOpen(true)}
+                        placeholder="Search Indian city..."
+                        aria-label="Search city"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-8 text-xs text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15 sm:text-sm"
+                      />
+                      {isSearching && (
+                        <Loader2 className="absolute right-2.5 h-4 w-4 animate-spin text-emerald-600" />
+                      )}
+                    </form>
+
+                    {dropdownOpen && results.length > 0 && (
+                      <ul className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                        {results.map((loc, idx) => (
+                          <li key={`${loc.name}-${loc.latitude}-${idx}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectLocation(loc);
+                                setQuery('');
+                                setDropdownOpen(false);
+                              }}
+                              className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-900"
+                            >
+                              <span className="font-medium">{loc.name}</span>
+                              {loc.region && (
+                                <span className="ml-2 truncate text-xs text-slate-400">
+                                  {loc.region}
+                                </span>
+                              )}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void onUseGps()}
+                    disabled={isLoadingData}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Use my location</span>
+                    <span className="sm:hidden">GPS</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    disabled={isLoadingData}
+                    title="Refresh Open-Meteo readings"
+                    aria-label="Refresh air quality data"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
               </div>
             </div>
+          </header>
 
-            <div className="lg:hidden">
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isLoadingData}
-                aria-label="Refresh air quality data"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${isLoadingData ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center lg:flex-1 lg:justify-end">
-            <div ref={containerRef} className="relative flex-1 sm:max-w-xs">
-              <form onSubmit={handleSubmit} className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onFocus={() => results.length > 0 && setDropdownOpen(true)}
-                  placeholder="Search Indian city (e.g. Gurugram, Kanpur)..."
-                  aria-label="Search city"
-                  className="w-full rounded-xl border border-white/10 bg-white/5 py-2 pl-9 pr-8 text-sm text-white placeholder-slate-400 outline-none transition focus:border-emerald-500/50 focus:bg-white/10"
-                />
-                {isSearching && (
-                  <Loader2 className="absolute right-2.5 h-4 w-4 animate-spin text-emerald-400" />
-                )}
-              </form>
-
-              {dropdownOpen && results.length > 0 && (
-                <ul className="absolute left-0 right-0 top-full z-40 mt-1.5 overflow-hidden rounded-xl border border-white/15 bg-slate-900/95 shadow-2xl backdrop-blur-xl">
-                  {results.map((loc, idx) => (
-                    <li key={`${loc.name}-${loc.latitude}-${idx}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectLocation(loc);
-                          setQuery('');
-                          setDropdownOpen(false);
-                        }}
-                        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm text-slate-200 transition hover:bg-emerald-500/15 hover:text-white"
-                      >
-                        <span className="font-medium">{loc.name}</span>
-                        {loc.region && (
-                          <span className="ml-2 truncate text-xs text-slate-400">
-                            {loc.region}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
-              <button
-                type="button"
-                onClick={() => void onUseGps()}
-                disabled={isLoadingData}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 disabled:opacity-60"
-              >
-                <LocateFixed className="h-3.5 w-3.5 shrink-0" />
-                <span>Use my location</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isLoadingData}
-                title="Refresh Open-Meteo readings"
-                className="hidden h-8.5 w-8.5 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50 lg:inline-flex"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
-              </button>
-
-              <StatusPill aiStatus={aiStatus} isFallbackData={isFallbackData} />
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-            Quick Cities:
-          </span>
-          {PRESET_CITY_LIST.map((city) => {
-            const active =
-              currentCity.name.toLowerCase() === city.toLowerCase() ||
-              currentCity.name.toLowerCase().startsWith(`${city.toLowerCase()} (`);
-            return (
-              <button
-                key={city}
-                type="button"
-                onClick={() => onSelectPreset(city)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                  active
-                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
-                    : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                {city}
-              </button>
-            );
-          })}
-          {gpsStatus && (
-            <span className="ml-auto text-xs text-amber-300/90">{gpsStatus}</span>
-          )}
+          {children}
         </div>
       </div>
-    </header>
+
+      {/* Sticky Mobile Bottom Navigation (< md) */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activePage === item.id;
+            return (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigate(item.id);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-semibold transition ${
+                  active ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? 'text-emerald-600' : ''}`} />
+                <span className="truncate">{item.mobileLabel}</span>
+              </a>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }

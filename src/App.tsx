@@ -1,21 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import { TopBar } from './components/TopBar';
-import { HeroCards } from './components/HeroCards';
-import { SmogCurve } from './components/SmogCurve';
-import { Simulator } from './components/Simulator';
-import { Customizer } from './components/Customizer';
-import { ActionHub } from './components/ActionHub';
 import { ChatDrawer } from './components/ChatDrawer';
+import { Footer } from './components/Footer';
+import { TopBar } from './components/TopBar';
 import { useAirQuality } from './hooks/useAirQuality';
 import { useGeminiPlan } from './hooks/useGeminiPlan';
 import { computeRoomCadr } from './lib/cadr';
 import { runChoiceSimulator } from './lib/simulator';
-import type {
-  HouseholdProfile,
-  PlanContextPayload,
-  SimulatorToggles,
+import {
+  VALID_PAGES,
+  type HouseholdProfile,
+  type PageId,
+  type PlanContextPayload,
+  type SimulatorToggles,
 } from './lib/types';
+import { FamilyPlanPage } from './pages/FamilyPlanPage';
+import { HomeLabPage } from './pages/HomeLabPage';
+import { SharePage } from './pages/SharePage';
+import { SimulatorPage } from './pages/SimulatorPage';
+import { TodayPage } from './pages/TodayPage';
 
 const DEFAULT_PROFILE: HouseholdProfile = {
   householdSize: 4,
@@ -37,6 +40,14 @@ const DEFAULT_TOGGLES: SimulatorToggles = {
   wetMopAndNoIncense: false,
 };
 
+function parseHashPage(hash: string): PageId {
+  const cleaned = hash.replace(/^#/, '').trim().toLowerCase();
+  if ((VALID_PAGES as readonly string[]).includes(cleaned)) {
+    return cleaned as PageId;
+  }
+  return 'today';
+}
+
 export function App() {
   const {
     snapshot,
@@ -49,9 +60,36 @@ export function App() {
     refresh,
   } = useAirQuality();
 
+  const [activePage, setActivePage] = useState<PageId>(() =>
+    typeof window !== 'undefined' ? parseHashPage(window.location.hash) : 'today',
+  );
+
   const [profile, setProfile] = useState<HouseholdProfile>(DEFAULT_PROFILE);
   const [toggles, setToggles] = useState<SimulatorToggles>(DEFAULT_TOGGLES);
   const [chatSourceOverride, setChatSourceOverride] = useState<'live' | 'offline' | null>(null);
+  const [isManualGenerating, setIsManualGenerating] = useState(false);
+  const actionHubRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      setActivePage(parseHashPage(window.location.hash));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigateTo = useCallback((page: PageId) => {
+    setActivePage(page);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#${page}`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
 
   const cadr = useMemo(
     () => computeRoomCadr(profile.roomSqFt, profile.ceilingHeightFt, profile.budgetTier),
@@ -127,88 +165,92 @@ export function App() {
     }
   };
 
-  const handleGeneratePlan = () => {
+  const handleGeneratePlan = async () => {
     setChatSourceOverride(null);
-    void generatePlan(planContext);
+    setIsManualGenerating(true);
+    try {
+      const outcome = await generatePlan(planContext);
+      if (outcome !== 'aborted') {
+        toast.success('Family plan updated!');
+        actionHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    } finally {
+      setIsManualGenerating(false);
+    }
   };
 
   return (
-    <div className="relative min-h-screen bg-[#0f172a] text-slate-100">
-      {/* Subtle atmospheric glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden"
-      >
-        <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-emerald-500/10 blur-3xl" />
-        <div className="absolute -right-32 top-40 h-96 w-96 rounded-full bg-teal-500/10 blur-3xl" />
-      </div>
-
-      <Toaster theme="dark" position="top-center" richColors />
+    <div className="relative min-h-screen bg-slate-50 text-slate-900">
+      <Toaster theme="light" position="top-center" richColors />
 
       <TopBar
+        activePage={activePage}
+        onNavigate={navigateTo}
         currentCity={snapshot.city}
+        aqi={snapshot.cpcb.aqi}
+        category={snapshot.cpcb.category}
         isLoadingData={isLoading}
         isFallbackData={snapshot.isFallback}
         aiStatus={displayedAiStatus}
         gpsStatus={gpsStatus}
         onSelectPreset={selectPresetCity}
-        onSelectLocation={(loc) => void loadLocation(loc)}
+        onSelectLocation={(loc) => void loadLocation(loc, { persist: true })}
         onSearchCities={searchCities}
         onUseGps={handleUseGps}
         onRefresh={refresh}
-      />
+      >
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+        {activePage === 'today' && (
+          <TodayPage snapshot={snapshot} plan={plan} />
+        )}
 
-      <main className="relative z-10 mx-auto max-w-7xl space-y-5 px-3 py-5 pb-24 sm:px-6 sm:py-6">
-        <HeroCards snapshot={snapshot} />
+        {activePage === 'simulator' && (
+          <SimulatorPage
+            result={simResult}
+            toggles={toggles}
+            baselineCommuteMode={profile.commuteMode}
+            commuteKm={profile.commuteKm}
+            safeWindow={snapshot.safeWindow}
+            livePm25={snapshot.pollutants.pm2_5}
+            onChangeToggles={setToggles}
+            onReset={() => setToggles(DEFAULT_TOGGLES)}
+          />
+        )}
 
-        <SmogCurve snapshot={snapshot} />
+        {activePage === 'family' && (
+          <FamilyPlanPage
+            profile={profile}
+            isGenerating={isManualGenerating}
+            plan={plan}
+            checkedIds={checkedIds}
+            cadr={cadr}
+            actionHubRef={actionHubRef}
+            onChangeProfile={setProfile}
+            onGeneratePlan={() => void handleGeneratePlan()}
+            onToggleChecklist={toggleChecklistItem}
+          />
+        )}
 
-        <Simulator
-          result={simResult}
-          toggles={toggles}
-          baselineCommuteMode={profile.commuteMode}
-          commuteKm={profile.commuteKm}
-          safeWindow={snapshot.safeWindow}
-          livePm25={snapshot.pollutants.pm2_5}
-          onChangeToggles={setToggles}
-          onReset={() => setToggles(DEFAULT_TOGGLES)}
-        />
+        {activePage === 'lab' && (
+          <HomeLabPage
+            profile={profile}
+            plan={plan}
+            checkedIds={checkedIds}
+            cadr={cadr}
+            cpcbAqi={snapshot.cpcb.aqi}
+            onChangeProfile={setProfile}
+            onToggleChecklist={toggleChecklistItem}
+          />
+        )}
 
-        <Customizer
-          profile={profile}
-          aiStatus={displayedAiStatus}
-          onChangeProfile={setProfile}
-          onGeneratePlan={handleGeneratePlan}
-        />
+        {activePage === 'share' && (
+          <SharePage snapshot={snapshot} plan={plan} />
+        )}
+        </main>
+        <Footer />
+      </TopBar>
 
-        <ActionHub
-          plan={plan}
-          checkedIds={checkedIds}
-          cadr={cadr}
-          budgetTier={profile.budgetTier}
-          roomSqFt={profile.roomSqFt}
-          ceilingHeightFt={profile.ceilingHeightFt}
-          onToggleChecklist={toggleChecklistItem}
-        />
-
-        <footer className="border-t border-white/10 pt-5 pb-4 text-center text-xs text-slate-400">
-          <p>
-            Data: Open-Meteo · AQI: CPCB NAQI · Research: CAQM Nov 2025, Berkeley Earth, AIIMS. Not medical advice.
-          </p>
-          <p className="mt-1.5">
-            MASX · Built for Indian families navigating winter smog ·{' '}
-            <a
-              href="https://github.com/your-username/masx"
-              target="_blank"
-              rel="noreferrer"
-              className="text-emerald-400 underline-offset-2 hover:underline"
-            >
-              GitHub Repository
-            </a>
-          </p>
-        </footer>
-      </main>
-
+      {/* Globally mounted outside conditional page views so chat history persists across page switches */}
       <ChatDrawer
         context={planContext}
         onAiSource={(source) => setChatSourceOverride(source === 'gemini' ? 'live' : 'offline')}

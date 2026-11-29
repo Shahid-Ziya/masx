@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Shield, Leaf, Gauge, ArrowDownRight } from 'lucide-react';
-import { COMMUTE_MODE_LABELS, TARGET_SWAP_LABELS } from '../lib/health';
+import {
+  CO2_FACTORS_KG_PER_KM,
+  COMMUTE_MODE_LABELS,
+  TARGET_SWAP_LABELS,
+} from '../lib/health';
 import type {
   CommuteMode,
   SafeWindowAnalysis,
@@ -8,6 +12,7 @@ import type {
   SimulatorToggles,
   TargetCommuteSwap,
 } from '../lib/types';
+import { ExpandableDetail } from './ExpandableDetail';
 
 interface SimulatorProps {
   result: SimulatorResult;
@@ -88,52 +93,70 @@ export function Simulator({
     toggles.wetMopAndNoIncense;
 
   const isAlreadyCleanHour = livePm25 <= safeWindow.bestWindow.avgPm25;
+  const potentialCo2 = Math.max(
+    0,
+    (CO2_FACTORS_KG_PER_KM[baselineCommuteMode] -
+      CO2_FACTORS_KG_PER_KM[toggles.targetCommuteSwap]) *
+      commuteKm *
+      2,
+  );
 
   const rows: Array<{
     key: keyof Omit<SimulatorToggles, 'targetCommuteSwap'>;
     title: string;
-    why: string;
+    summary: string;
+    detail: string;
     checked: boolean;
   }> = [
     {
       key: 'n95',
-      title: 'Wear fitted N95 outdoors',
-      why: 'Filters ≥95% of fine PM2.5 across both commute (1.5h) and outdoor errands (1.5h) — modeled at 80% real-world dose cut.',
+      title: 'Wear a fitted N95 mask outdoors',
+      summary: 'Cuts outdoor smoke by ~80%',
+      detail:
+        'A snug N95/FFP2 filters ≥95% of fine PM2.5 across both your daily commute (1.5h) and outdoor errands (1.5h) — modeled at an 80% real-world dose reduction.',
       checked: toggles.n95,
     },
     {
       key: 'commuteSwap',
-      title: 'Switch fuel commute to Metro / Carpool / WFH',
-      why: result.alreadyLowEmissionTransit
-        ? `You already chose ${COMMUTE_MODE_LABELS[baselineCommuteMode]} — avoiding roadside corridors lowers commute PM2.5 by 60% with 0 excess CO₂.`
-        : `Avoids tailpipe corridors (-60% commute PM2.5) and swaps ${commuteKm * 2} km/day round-trip ${COMMUTE_MODE_LABELS[baselineCommuteMode]} travel.`,
+      title: 'Switch commute to Metro / Carpool / WFH',
+      summary: result.alreadyLowEmissionTransit
+        ? '0 kg excess CO₂ + cuts road smoke'
+        : `Saves ${potentialCo2.toFixed(1)} kg CO₂/day + cuts road smoke`,
+      detail: result.alreadyLowEmissionTransit
+        ? `You already use ${COMMUTE_MODE_LABELS[baselineCommuteMode]}, avoiding tailpipe emissions while cutting roadside PM2.5 inhalation by 60%.`
+        : `Swaps ${commuteKm * 2} km/day round-trip ${COMMUTE_MODE_LABELS[baselineCommuteMode]} travel for ${TARGET_SWAP_LABELS[toggles.targetCommuteSwap]}, reducing roadside commute PM2.5 exposure by 60% and cutting tailpipe CO₂.`,
       checked: toggles.commuteSwap,
     },
     {
       key: 'hepaPurifier',
-      title: 'Run bedroom HEPA or DIY H13',
-      why: 'Reduces indoor PM2.5 by ~70% across the 21 hours your family spends inside bedrooms and living rooms.',
+      title: 'Clean bedroom air (HEPA or DIY H13)',
+      summary: 'Cuts indoor smoke by ~70%',
+      detail:
+        'Reduces indoor PM2.5 by ~70% across the 21 hours your family spends inside bedrooms and living rooms using a bedroom HEPA purifier or ₹1,965 DIY H13 exhaust-fan filter.',
       checked: toggles.hepaPurifier,
     },
     {
       key: 'shiftSafeWindow',
-      title: 'Shift morning outdoor activity to safe afternoon window',
-      why: isAlreadyCleanHour
-        ? `Current hour (${livePm25.toFixed(0)} µg/m³) is already at/below the safest window (${safeWindow.bestWindow.rangeLabel}, ${safeWindow.bestWindow.avgPm25} µg/m³).`
-        : `Moves walks & errands to ${safeWindow.bestWindow.rangeLabel} (avg ${safeWindow.bestWindow.avgPm25} µg/m³ vs ${livePm25.toFixed(0)} µg/m³ now).`,
+      title: 'Shift outdoor walks to safe afternoon window',
+      summary: 'Avoids morning smog peak',
+      detail: isAlreadyCleanHour
+        ? `The current hour (${livePm25.toFixed(0)} µg/m³) is already near or below today's safest window (${safeWindow.bestWindow.rangeLabel}, ${safeWindow.bestWindow.avgPm25} µg/m³).`
+        : `Moves morning walks and errands to ${safeWindow.bestWindow.rangeLabel} (avg ${safeWindow.bestWindow.avgPm25} µg/m³ vs ${livePm25.toFixed(0)} µg/m³ now).`,
       checked: toggles.shiftSafeWindow,
     },
     {
       key: 'wetMopAndNoIncense',
-      title: 'Wet mopping + kitchen exhaust + no indoor agarbatti/dhoop',
-      why: 'Prevents settled dust resuspension and indoor incense/tadka combustion spikes (-15% extra indoor PM2.5, stacks with HEPA).',
+      title: 'Wet mop + kitchen exhaust + skip incense',
+      summary: 'Cuts indoor dust by ~15%',
+      detail:
+        'Stops settled dust resuspension from dry jhadu sweeping and prevents indoor agarbatti/dhoop and tadka smoke buildup (-15% extra indoor PM2.5, stacks with HEPA).',
       checked: toggles.wetMopAndNoIncense,
     },
   ];
 
   const scoreColor =
     animatedScore >= 75
-      ? 'bg-emerald-500'
+      ? 'bg-emerald-600'
       : animatedScore >= 50
         ? 'bg-lime-500'
         : animatedScore >= 30
@@ -141,14 +164,17 @@ export function Simulator({
           : 'bg-red-500';
 
   return (
-    <section className="glass-card p-5" aria-label="Choice-to-Impact Simulator">
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <section
+      className="elevated-card p-6"
+      aria-label="See How Small Changes Protect Your Family"
+    >
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-bold text-white">
-            Choice-to-Impact Simulator
+          <h2 className="text-lg font-bold text-slate-900">
+            See How Small Changes Protect Your Family
           </h2>
-          <p className="text-xs text-slate-400">
-            Flip protective habits to see live reductions in your 24h lung dose, CO₂ footprint, and Clean Air Score.
+          <p className="text-xs text-slate-600">
+            Flip the switches below to see how simple habits cut smoke inhaled and daily pollution.
           </p>
         </div>
 
@@ -156,30 +182,30 @@ export function Simulator({
           type="button"
           onClick={onReset}
           disabled={!anyActive}
-          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40 sm:self-auto"
+          className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 sm:self-auto"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span>Reset Toggles</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* 5 Toggles */}
-        <div className="space-y-2.5 lg:col-span-7">
+        <div className="space-y-3 lg:col-span-7">
           {rows.map((row) => (
             <div
               key={row.key}
-              className={`rounded-xl border p-3.5 transition ${
+              className={`rounded-2xl border p-4 transition ${
                 row.checked
-                  ? 'border-emerald-500/40 bg-emerald-500/10'
-                  : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+                  ? 'border-emerald-400 bg-emerald-50/70'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
               }`}
             >
-              <label className="flex cursor-pointer items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-white">{row.title}</div>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                    {row.why}
+                  <div className="text-sm font-bold text-slate-900">{row.title}</div>
+                  <p className="mt-0.5 text-xs font-medium text-emerald-700">
+                    {row.summary}
                   </p>
                 </div>
 
@@ -189,10 +215,10 @@ export function Simulator({
                   aria-checked={row.checked}
                   aria-label={row.title}
                   onClick={() => toggleField(row.key)}
-                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                  className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
                     row.checked
-                      ? 'border-emerald-400 bg-emerald-500'
-                      : 'border-white/20 bg-slate-700/80'
+                      ? 'border-emerald-600 bg-emerald-600'
+                      : 'border-slate-300 bg-slate-200'
                   }`}
                 >
                   <span
@@ -201,42 +227,50 @@ export function Simulator({
                     }`}
                   />
                 </button>
-              </label>
+              </div>
 
-              {row.key === 'commuteSwap' && row.checked && !result.alreadyLowEmissionTransit && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2.5">
-                  <span className="text-[11px] text-slate-400 mr-1">Swap target:</span>
-                  {(['metro', 'carpool', 'wfh'] as TargetCommuteSwap[]).map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setTargetSwap(opt)}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                        toggles.targetCommuteSwap === opt
-                          ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                          : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {TARGET_SWAP_LABELS[opt]}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {row.key === 'commuteSwap' &&
+                row.checked &&
+                !result.alreadyLowEmissionTransit && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-emerald-200/70 pt-2.5">
+                    <span className="mr-1 text-[11px] font-medium text-slate-600">
+                      Swap target:
+                    </span>
+                    {(['metro', 'carpool', 'wfh'] as TargetCommuteSwap[]).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setTargetSwap(opt)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                          toggles.targetCommuteSwap === opt
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {TARGET_SWAP_LABELS[opt]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+              <ExpandableDetail label="Details" className="mt-2">
+                {row.detail}
+              </ExpandableDetail>
             </div>
           ))}
         </div>
 
         {/* 3 Big Live Readouts */}
-        <div className="flex flex-col justify-between gap-3 lg:col-span-5">
+        <div className="flex flex-col justify-between gap-3.5 lg:col-span-5">
           {/* Metric 1: Cigarette Equivalent */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <Shield className="h-3.5 w-3.5 text-emerald-400" />
-                24h Cigarette Equivalent
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <Shield className="h-3.5 w-3.5 text-emerald-600" />
+                24h Cigarette Dose
               </span>
               {result.cigaretteDropPct > 0 && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-bold text-emerald-300 border border-emerald-500/30">
+                <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
                   <ArrowDownRight className="h-3.5 w-3.5" />
                   ↓ {result.cigaretteDropPct}%
                 </span>
@@ -244,47 +278,50 @@ export function Simulator({
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span
-                className="tabular-nums text-3xl font-extrabold text-white"
+                className="tabular-nums text-4xl font-extrabold text-slate-900"
                 data-testid="sim-cigarettes"
               >
                 {animatedCigs.toFixed(1)}
               </span>
-              <span className="text-sm text-slate-300">cig/day</span>
-              <span className="ml-auto text-xs text-slate-400 tabular-nums">
+              <span className="text-sm font-medium text-slate-600">cig/day</span>
+              <span className="ml-auto text-xs text-slate-500 tabular-nums">
                 Baseline: {result.baselineCigarettes.toFixed(1)}
               </span>
             </div>
-            <p className="mt-1 text-xs text-slate-400 tabular-nums">
-              Effective 24h average PM2.5: {result.dailyAvgPm25} µg/m³ (indoor {result.indoorPm25} µg/m³)
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              24h average PM2.5: {result.dailyAvgPm25} µg/m³ (indoors {result.indoorPm25} µg/m³)
             </p>
           </div>
 
           {/* Metric 2: CO2 Avoided */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              <Leaf className="h-3.5 w-3.5 text-emerald-400" />
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <Leaf className="h-3.5 w-3.5 text-emerald-600" />
               Daily CO₂ Avoided
             </div>
             {result.alreadyLowEmissionTransit ? (
               <div className="mt-2">
-                <div className="text-base font-bold text-emerald-300" data-testid="sim-co2">
+                <div
+                  className="text-base font-bold text-emerald-700"
+                  data-testid="sim-co2"
+                >
                   0 kg — you're already on low-emission transit
                 </div>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Your baseline ({COMMUTE_MODE_LABELS[baselineCommuteMode]}) already avoids tailpipe fuel emissions.
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Your baseline ({COMMUTE_MODE_LABELS[baselineCommuteMode]}) already avoids tailpipe emissions.
                 </p>
               </div>
             ) : (
               <div className="mt-2 flex items-baseline gap-2">
                 <span
-                  className="tabular-nums text-3xl font-extrabold text-white"
+                  className="tabular-nums text-4xl font-extrabold text-slate-900"
                   data-testid="sim-co2"
                 >
                   {animatedCo2.toFixed(2)}
                 </span>
-                <span className="text-sm text-slate-300">kg CO₂/day</span>
+                <span className="text-sm font-medium text-slate-600">kg CO₂/day</span>
                 {result.co2AvoidedKgPerDay > 0 && (
-                  <span className="ml-auto text-xs text-emerald-300 tabular-nums">
+                  <span className="ml-auto text-xs font-semibold text-emerald-700 tabular-nums">
                     ~{Math.round(result.co2AvoidedKgPerDay * 22)} kg/month
                   </span>
                 )}
@@ -293,26 +330,26 @@ export function Simulator({
           </div>
 
           {/* Metric 3: Clean Air Score */}
-          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <Gauge className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <Gauge className="h-3.5 w-3.5 text-emerald-600" />
                 Clean Air Score
               </span>
-              <span className="text-xs text-slate-400 tabular-nums">
+              <span className="text-xs text-slate-500 tabular-nums">
                 Baseline: {result.baselineScore}/100
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span
-                className="tabular-nums text-3xl font-extrabold text-white"
+                className="tabular-nums text-4xl font-extrabold text-slate-900"
                 data-testid="sim-score"
               >
                 {animatedScore}
               </span>
-              <span className="text-sm text-slate-300">/ 100</span>
+              <span className="text-sm font-medium text-slate-600">/ 100</span>
             </div>
-            <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${scoreColor}`}
                 style={{ width: `${Math.max(4, Math.min(100, animatedScore))}%` }}

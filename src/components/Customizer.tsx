@@ -1,6 +1,5 @@
 import { Sparkles, Users, Home, Wallet, Car, Flame, Loader2 } from 'lucide-react';
 import type {
-  AiEngineStatus,
   BudgetTier,
   CommuteMode,
   CookingFuel,
@@ -10,7 +9,7 @@ import type {
 
 interface CustomizerProps {
   profile: HouseholdProfile;
-  aiStatus: AiEngineStatus;
+  isGenerating: boolean;
   onChangeProfile: (next: HouseholdProfile) => void;
   onGeneratePlan: () => void;
 }
@@ -47,7 +46,7 @@ const BUDGET_OPTIONS: Array<{ value: BudgetTier; label: string; sub: string }> =
 
 export function Customizer({
   profile,
-  aiStatus,
+  isGenerating,
   onChangeProfile,
   onGeneratePlan,
 }: CustomizerProps) {
@@ -63,27 +62,27 @@ export function Customizer({
   };
 
   return (
-    <section className="glass-card p-5" aria-label="Household and Home Customizer">
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <section className="elevated-card p-6" aria-label="Household and Home Customizer">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-bold text-white">
-            Household & Home Customizer
+          <h2 className="text-lg font-bold text-slate-900">
+            Tell Us About Your Family & Home
           </h2>
-          <p className="text-xs text-slate-400">
-            Tailor your family protection checklist, room CADR sizing, and WhatsApp alert.
+          <p className="text-xs text-slate-600">
+            We will build a simple daily checklist, right air-cleaner power for your room, and a WhatsApp family alert.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onGeneratePlan}
-          disabled={aiStatus === 'loading'}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-[0_0_24px_rgba(16,185,129,0.35)] transition hover:bg-emerald-400 disabled:opacity-70"
+          disabled={isGenerating}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-70"
         >
-          {aiStatus === 'loading' ? (
+          {isGenerating ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Building Family Plan...</span>
+              <span>Building your family plan...</span>
             </>
           ) : (
             <>
@@ -94,12 +93,12 @@ export function Customizer({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {/* Household Size + Members */}
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div>
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Users className="h-3.5 w-3.5 text-emerald-400" />
+            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <Users className="h-3.5 w-3.5 text-emerald-600" />
               Household Size
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -112,8 +111,8 @@ export function Customizer({
                     onClick={() => onChangeProfile({ ...profile, householdSize: size })}
                     className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {size === 6 ? '6+' : size}
@@ -124,7 +123,7 @@ export function Customizer({
           </div>
 
           <div>
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-300">
+            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-600">
               Family Members & Sensitivities (Multi-select)
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -135,10 +134,10 @@ export function Customizer({
                     key={m}
                     type="button"
                     onClick={() => toggleMember(m)}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {m}
@@ -149,8 +148,8 @@ export function Customizer({
           </div>
 
           <div>
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Car className="h-3.5 w-3.5 text-emerald-400" />
+            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <Car className="h-3.5 w-3.5 text-emerald-600" />
               Primary Commute Mode
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -161,10 +160,10 @@ export function Customizer({
                     key={opt.value}
                     type="button"
                     onClick={() => onChangeProfile({ ...profile, commuteMode: opt.value })}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {opt.label}
@@ -176,10 +175,10 @@ export function Customizer({
 
           <div>
             <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="font-semibold uppercase tracking-wider text-slate-300">
+              <span className="font-semibold uppercase tracking-wider text-slate-600">
                 One-Way Commute Distance
               </span>
-              <span className="tabular-nums font-bold text-emerald-300">
+              <span className="tabular-nums font-bold text-emerald-700">
                 {profile.commuteKm} km ({profile.commuteKm * 2} km/day)
               </span>
             </div>
@@ -196,16 +195,16 @@ export function Customizer({
                 })
               }
               aria-label="One-way commute distance in kilometers"
-              className="w-full accent-emerald-500"
+              className="w-full accent-emerald-600"
             />
           </div>
         </div>
 
         {/* Cooking Fuel + Room Dimensions + Budget Tier */}
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div>
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Flame className="h-3.5 w-3.5 text-emerald-400" />
+            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <Flame className="h-3.5 w-3.5 text-emerald-600" />
               Cooking Fuel
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -216,10 +215,10 @@ export function Customizer({
                     key={opt.value}
                     type="button"
                     onClick={() => onChangeProfile({ ...profile, cookingFuel: opt.value })}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       active
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {opt.label}
@@ -233,9 +232,9 @@ export function Customizer({
             <div>
               <label
                 htmlFor="room-sqft-input"
-                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600"
               >
-                <Home className="h-3.5 w-3.5 text-emerald-400" />
+                <Home className="h-3.5 w-3.5 text-emerald-600" />
                 Room Size (sq ft)
               </label>
               <input
@@ -251,14 +250,14 @@ export function Customizer({
                     roomSqFt: Math.max(40, Number.parseFloat(e.target.value) || 40),
                   })
                 }
-                className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-white outline-none transition focus:border-emerald-500/50"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
               />
             </div>
 
             <div>
               <label
                 htmlFor="ceiling-ft-input"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-300"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-600"
               >
                 Ceiling Height (ft)
               </label>
@@ -275,14 +274,14 @@ export function Customizer({
                     ceilingHeightFt: Math.max(6, Number.parseFloat(e.target.value) || 9),
                   })
                 }
-                className="w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-white outline-none transition focus:border-emerald-500/50"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-              <Wallet className="h-3.5 w-3.5 text-emerald-400" />
+            <label className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600">
+              <Wallet className="h-3.5 w-3.5 text-emerald-600" />
               Purification Budget Tier
             </label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -293,14 +292,14 @@ export function Customizer({
                     key={opt.value}
                     type="button"
                     onClick={() => onChangeProfile({ ...profile, budgetTier: opt.value })}
-                    className={`rounded-xl border p-2.5 text-left transition ${
+                    className={`rounded-xl border p-3 text-left transition ${
                       active
-                        ? 'border-emerald-400 bg-emerald-500/20 text-white'
-                        : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="text-xs font-bold">{opt.label}</div>
-                    <div className="mt-0.5 text-[11px] text-slate-400">{opt.sub}</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">{opt.sub}</div>
                   </button>
                 );
               })}

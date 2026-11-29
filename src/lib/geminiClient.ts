@@ -5,6 +5,8 @@ import type {
   PlanContextPayload,
 } from './types';
 
+const GEMINI_TIMEOUT_MS = 8000;
+
 export interface PlanResponse {
   plan: FamilyActionPlan;
   source: 'gemini' | 'offline';
@@ -17,6 +19,10 @@ export interface ChatResponse {
   model?: string;
 }
 
+function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
 function isValidPlanShape(data: unknown): data is FamilyActionPlan {
   if (!data || typeof data !== 'object') return false;
   const obj = data as Record<string, unknown>;
@@ -25,18 +31,20 @@ function isValidPlanShape(data: unknown): data is FamilyActionPlan {
   if (typeof obj.whatsappEnglish !== 'string' || !obj.whatsappEnglish.trim()) return false;
   if (typeof obj.whatsappHinglish !== 'string' || !obj.whatsappHinglish.trim()) return false;
 
-  if (!Array.isArray(obj.dailyChecklist) || obj.dailyChecklist.length < 6 || obj.dailyChecklist.length > 8) {
+  if (
+    !Array.isArray(obj.dailyChecklist) ||
+    obj.dailyChecklist.length < 4 ||
+    obj.dailyChecklist.length > 10
+  ) {
     return false;
   }
+
   const checklistOk = obj.dailyChecklist.every(
     (item) =>
       item &&
       typeof item === 'object' &&
-      typeof (item as Record<string, unknown>).id === 'string' &&
-      typeof (item as Record<string, unknown>).timeBlock === 'string' &&
       typeof (item as Record<string, unknown>).title === 'string' &&
-      typeof (item as Record<string, unknown>).detail === 'string' &&
-      typeof (item as Record<string, unknown>).impactTag === 'string',
+      typeof (item as Record<string, unknown>).detail === 'string',
   );
   if (!checklistOk) return false;
 
@@ -59,14 +67,23 @@ function isValidPlanShape(data: unknown): data is FamilyActionPlan {
 
 export async function fetchFamilyPlan(
   context: PlanContextPayload,
-  signal?: AbortSignal,
+  externalSignal?: AbortSignal,
 ): Promise<PlanResponse> {
+  if (isBrowserOffline()) {
+    return { plan: generateFallbackPlan(context), source: 'offline' };
+  }
+
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(), GEMINI_TIMEOUT_MS);
+  const onExternalAbort = () => timeoutController.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
   try {
     const response = await fetch('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode: 'plan', context }),
-      signal,
+      signal: timeoutController.signal,
     });
 
     if (!response.ok) {
@@ -79,11 +96,19 @@ export async function fetchFamilyPlan(
     }
 
     if (isValidPlanShape(data)) {
-      const meta = (data as unknown as { _meta?: { model?: string } })._meta;
+      const meta = (data as unknown as { _meta?: { modelTried?: string; model?: string } })._meta;
+      const normalizedChecklist = data.dailyChecklist.map((item, idx) => ({
+        id: item.id || `step-${idx + 1}`,
+        timeBlock: item.timeBlock || 'Morning',
+        title: item.title,
+        detail: item.detail,
+        impactTag: item.impactTag || 'Protects family',
+      }));
+
       return {
         plan: {
           headline: data.headline,
-          dailyChecklist: data.dailyChecklist,
+          dailyChecklist: normalizedChecklist,
           familyProtection: data.familyProtection,
           indoorHacks: data.indoorHacks,
           sustainableSwaps: data.sustainableSwaps,
@@ -91,16 +116,19 @@ export async function fetchFamilyPlan(
           whatsappHinglish: data.whatsappHinglish,
         },
         source: 'gemini',
-        model: meta?.model,
+        model: meta?.modelTried ?? meta?.model,
       };
     }
 
     return { plan: generateFallbackPlan(context), source: 'offline' };
   } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError') {
+    if (externalSignal?.aborted) {
       throw err;
     }
     return { plan: generateFallbackPlan(context), source: 'offline' };
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -111,6 +139,16 @@ export async function fetchChatReply(
   const latestUserText =
     [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
 
+  if (isBrowserOffline()) {
+    return {
+      reply: generateFallbackChatReply(latestUserText, context),
+      source: 'offline',
+    };
+  }
+
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(), GEMINI_TIMEOUT_MS);
+
   try {
     const response = await fetch('/api/gemini', {
       method: 'POST',
@@ -120,6 +158,7 @@ export async function fetchChatReply(
         messages: messages.map((m) => ({ role: m.role, content: m.content })),
         context,
       }),
+      signal: timeoutController.signal,
     });
 
     if (!response.ok) {
@@ -132,7 +171,7 @@ export async function fetchChatReply(
     const data = (await response.json()) as {
       reply?: unknown;
       fallback?: boolean;
-      _meta?: { model?: string };
+      _meta?: { modelTried?: string; model?: string };
     };
 
     if (!data || data.fallback === true || typeof data.reply !== 'string' || !data.reply.trim()) {
@@ -145,12 +184,14 @@ export async function fetchChatReply(
     return {
       reply: data.reply.trim(),
       source: 'gemini',
-      model: data._meta?.model,
+      model: data._meta?.modelTried ?? data._meta?.model,
     };
   } catch {
     return {
       reply: generateFallbackChatReply(latestUserText, context),
       source: 'offline',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

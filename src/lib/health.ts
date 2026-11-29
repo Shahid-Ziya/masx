@@ -91,11 +91,12 @@ function buildWindowSummary(
 }
 
 /**
- * Detects the cleanest (lowest avg PM2.5) and worst (highest avg PM2.5)
- * contiguous 2–3 hour blocks over the next 24 hours.
+ * Dynamically scans all hours of `hourly24` using a 3-hour rolling PM2.5 average
+ * to find the cleanest (`bestWindow`) and dirtiest (`worstWindow`) 3-hour blocks.
+ * Falls back to an emergency default only when `hourly24` is empty.
  */
-export function detectSafeVentilationWindows(hourly24: HourlyPoint[]): SafeWindowAnalysis {
-  if (!hourly24.length) {
+export function computeSafeWindow(hourly24: HourlyPoint[]): SafeWindowAnalysis {
+  if (!Array.isArray(hourly24) || hourly24.length === 0) {
     const fallbackWindow: VentilationWindow = {
       startTime: '2026-11-27T13:00',
       endTime: '2026-11-27T15:00',
@@ -111,7 +112,7 @@ export function detectSafeVentilationWindows(hourly24: HourlyPoint[]): SafeWindo
       bestWindow: fallbackWindow,
       worstWindow: fallbackWindow,
       explainer:
-        'Overnight cooling collapses the atmospheric mixing layer to ~80–150m, trapping smog at street level.',
+        'Cold morning air traps smoke near the ground (overnight mixing height drops to ~80–150m).',
     };
   }
 
@@ -141,9 +142,12 @@ export function detectSafeVentilationWindows(hourly24: HourlyPoint[]): SafeWindo
     bestWindow: buildWindowSummary(hourly24, bestStart, windowSize),
     worstWindow: buildWindowSummary(hourly24, worstStart, windowSize),
     explainer:
-      'Overnight cooling collapses the atmospheric mixing layer to ~80–150m, trapping smog at street level.',
+      'Cold morning air traps smoke near the ground (overnight mixing height drops to ~80–150m).',
   };
 }
+
+/** Backwards-compatible alias for `computeSafeWindow`. */
+export const detectSafeVentilationWindows = computeSafeWindow;
 
 export function computeCo2AvoidedKgPerDay(
   baselineMode: CommuteMode,
