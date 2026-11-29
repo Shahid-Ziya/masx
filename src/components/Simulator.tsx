@@ -137,11 +137,11 @@ export function Simulator({
     },
     {
       key: 'shiftSafeWindow',
-      title: 'Shift outdoor walks to safe afternoon window',
-      summary: 'Avoids morning smog peak',
+      title: 'Shift outdoor errands to cleanest hours',
+      summary: `Avoids ${safeWindow.worstWindow.rangeLabel} peak`,
       detail: isAlreadyCleanHour
-        ? `The current hour (${livePm25.toFixed(0)} µg/m³) is already near or below today's safest window (${safeWindow.bestWindow.rangeLabel}, ${safeWindow.bestWindow.avgPm25} µg/m³).`
-        : `Moves morning walks and errands to ${safeWindow.bestWindow.rangeLabel} (avg ${safeWindow.bestWindow.avgPm25} µg/m³ vs ${livePm25.toFixed(0)} µg/m³ now).`,
+        ? `Current ambient air (${livePm25.toFixed(0)} µg/m³) is already near or below today's cleanest window (${safeWindow.bestWindow.rangeLabel}, avg ${safeWindow.bestWindow.avgPm25} µg/m³).`
+        : `Moves outdoor errands to ${safeWindow.bestWindow.rangeLabel} (avg ${safeWindow.bestWindow.avgPm25} µg/m³ vs ${livePm25.toFixed(0)} µg/m³ currently), avoiding ${safeWindow.worstWindow.rangeLabel}.`,
       checked: toggles.shiftSafeWindow,
     },
     {

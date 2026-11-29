@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MessageCircle, X, Send, Sparkles, Loader2, Mic, MicOff } from 'lucide-react';
-import { toast } from 'sonner';
+import { MessageCircle, X, Send, Sparkles, Loader2 } from 'lucide-react';
 import { isAirQualityRelated, OFF_TOPIC_REFUSAL_REPLY } from '../lib/fallback';
 import { fetchChatReply } from '../lib/geminiClient';
 import type { ChatMessage, PlanContextPayload } from '../lib/types';
@@ -8,41 +7,6 @@ import type { ChatMessage, PlanContextPayload } from '../lib/types';
 interface ChatDrawerProps {
   context: PlanContextPayload;
   onAiSource: (source: 'gemini' | 'offline') => void;
-}
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionErrorEventLike {
-  error: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
-
-interface WindowWithSpeech extends Window {
-  SpeechRecognition?: SpeechRecognitionConstructor;
-  webkitSpeechRecognition?: SpeechRecognitionConstructor;
 }
 
 const STARTER_QUESTIONS: string[] = [
@@ -93,92 +57,18 @@ function FormattedReply({ content }: { content: string }) {
   );
 }
 
-function getSpeechConstructor(): SpeechRecognitionConstructor | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as WindowWithSpeech;
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
-
 export function ChatDrawer({ context, onAiSource }: ChatDrawerProps) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-
-  const speechSupported = getSpeechConstructor() !== null;
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, open, isSending]);
-
-  // Clean up any active speech recognition session on unmount.
-  useEffect(() => {
-    return () => {
-      try {
-        recognitionRef.current?.abort();
-      } catch {
-        // Ignore cleanup errors.
-      }
-      recognitionRef.current = null;
-    };
-  }, []);
-
-  const toggleVoiceMic = () => {
-    const SpeechCtor = getSpeechConstructor();
-    if (!SpeechCtor) {
-      toast.info('Voice input is not supported in this browser.');
-      return;
-    }
-
-    if (isListening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // Ignore stop errors.
-      }
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechCtor();
-      recognition.lang = 'en-IN';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-
-      recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim() ?? '';
-        if (transcript) {
-          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        }
-      };
-
-      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        setIsListening(false);
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          toast.error('Microphone permission denied.');
-        } else if (event.error !== 'aborted') {
-          toast.info('Could not hear clearly — try typing or speaking again.');
-        }
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      setIsListening(true);
-      recognition.start();
-    } catch {
-      setIsListening(false);
-      toast.info('Could not start voice input in this browser.');
-    }
-  };
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -318,7 +208,7 @@ export function ChatDrawer({ context, onAiSource }: ChatDrawerProps) {
             )}
           </div>
 
-          {/* Input + Voice Mic */}
+          {/* Text Input + Send */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -330,29 +220,10 @@ export function ChatDrawer({ context, onAiSource }: ChatDrawerProps) {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={isListening ? 'Listening (en-IN)...' : 'Ask a simple question...'}
+              placeholder="Ask a simple question..."
               aria-label="Ask MASX AI"
               className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15"
             />
-            {speechSupported && (
-              <button
-                type="button"
-                onClick={toggleVoiceMic}
-                aria-label={isListening ? 'Stop voice input' : 'Voice input (Indian English)'}
-                title={isListening ? 'Stop listening' : 'Speak your question (en-IN)'}
-                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
-                  isListening
-                    ? 'animate-pulse border-red-500 bg-red-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                {isListening ? (
-                  <MicOff className="h-4 w-4" />
-                ) : (
-                  <Mic className="h-4 w-4" />
-                )}
-              </button>
-            )}
             <button
               type="submit"
               disabled={!input.trim() || isSending}

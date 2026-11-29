@@ -6,6 +6,7 @@ interface ExpandableDetailProps {
   children: ReactNode;
   defaultOpen?: boolean;
   className?: string;
+  buttonClassName?: string;
 }
 
 export function ExpandableDetail({
@@ -13,6 +14,7 @@ export function ExpandableDetail({
   children,
   defaultOpen = false,
   className = '',
+  buttonClassName,
 }: ExpandableDetailProps) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
@@ -24,7 +26,10 @@ export function ExpandableDetail({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-controls={panelId}
-        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        className={
+          buttonClassName ||
+          'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30'
+        }
       >
         <span>{label}</span>
         <ChevronDown

@@ -64,7 +64,7 @@ export function SmogCurve({ snapshot }: SmogCurveProps) {
             Today's Hour-by-Hour Smoke Forecast
           </h2>
           <p className="text-xs text-slate-300">
-            See when cold morning air traps smoke near the ground vs. cleaner afternoon hours (PM2.5 µg/m³ · IST).
+            Compare peak smog ({safeWindow.worstWindow.rangeLabel}) vs. cleanest ventilation hours ({safeWindow.bestWindow.rangeLabel}) · PM2.5 µg/m³ (IST).
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ClipboardCheck, Home } from 'lucide-react';
+import { ClipboardCheck, ExternalLink, Home, Megaphone } from 'lucide-react';
 import { ActionHub } from '../components/ActionHub';
 import type {
   BudgetTier,
@@ -214,6 +214,49 @@ export function HomeLabPage({
               </label>
             );
           })}
+        </div>
+      </section>
+
+      {/* 4. Civic Action Card: CPCB Sameer App & National AQI Portal */}
+      <section
+        className="elevated-card border border-emerald-200 bg-emerald-50/40 p-6"
+        aria-label="Report Local Smoke or Dust"
+      >
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-white text-emerald-700 shadow-2xs">
+              <Megaphone className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Report Local Smoke or Dust
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600 sm:text-sm">
+                Spot open garbage burning, construction dust, or heavy smoke nearby? File a photo complaint via CPCB's official Sameer app or verify official monitoring stations.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a
+              href="https://play.google.com/store/apps/details?id=com.cpcb&hl=en_IN"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+            >
+              <span>Report on CPCB Sameer App</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            </a>
+            <a
+              href="https://airquality.cpcb.gov.in/AQI_India/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50"
+            >
+              <span>CPCB National AQI Portal</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            </a>
+          </div>
         </div>
       </section>
     </div>

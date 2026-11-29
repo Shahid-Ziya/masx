@@ -169,7 +169,7 @@ export function getCpcbCategory(aqi: number): { category: CpcbCategory; color: s
 }
 
 /**
- * CAQM GRAP stage mapping using November 2025 revised thresholds.
+ * CAQM GRAP stage mapping using Revised GRAP Schedule dated 29 Sept 2026.
  */
 export function getGrapStage(aqi: number): GrapStageInfo | null {
   const safeAqi = safePositiveNumber(aqi, 'aqi');
@@ -189,7 +189,7 @@ export function getGrapStage(aqi: number): GrapStageInfo | null {
     return {
       stage: 'Stage II',
       label: 'Stage II (Very Poor)',
-      summary: 'Staggered office timings & enhanced public transit (moved from Stage III Nov 2025).',
+      summary: 'Staggered office timings & enhanced public transit (CAQM Sept 2026 Revised Schedule).',
       note,
       badgeColor: '#ef4444',
     };
@@ -198,7 +198,7 @@ export function getGrapStage(aqi: number): GrapStageInfo | null {
     return {
       stage: 'Stage III',
       label: 'Stage III (Severe)',
-      summary: 'WFH / hybrid school advisories & non-essential BS-III/IV restrictions (moved from Stage IV Nov 2025).',
+      summary: 'WFH / hybrid school advisories & non-essential BS-III/IV restrictions (CAQM Sept 2026 Revised Schedule).',
       note,
       badgeColor: '#b91c1c',
     };

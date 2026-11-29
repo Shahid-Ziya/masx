@@ -201,7 +201,7 @@ export function App() {
       >
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         {activePage === 'today' && (
-          <TodayPage snapshot={snapshot} plan={plan} />
+          <TodayPage snapshot={snapshot} />
         )}
 
         {activePage === 'simulator' && (

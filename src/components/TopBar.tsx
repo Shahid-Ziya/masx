@@ -90,42 +90,82 @@ function BrandBadge({
   );
 }
 
-function AlertsToggleButton({
+const ALERTS_ENABLED_KEY = 'masx_alerts_enabled';
+const ALERTS_LAST_SENT_KEY = 'masx_alerts_last_sent';
+const ALERTS_THRESHOLD_KEY = 'masx_alert_threshold';
+const VALID_ALERT_THRESHOLDS = [150, 200, 300] as const;
+type AlertThreshold = (typeof VALID_ALERT_THRESHOLDS)[number];
+
+const ALERT_THRESHOLD_OPTIONS: Array<{ value: AlertThreshold; label: string }> = [
+  { value: 150, label: '150+ (Sensitive)' },
+  { value: 200, label: '200+ (Poor)' },
+  { value: 300, label: '300+ (Very Poor)' },
+];
+
+function SmogAlertsControls({
   alertsEnabled,
+  threshold,
   onToggle,
-  fullWidth = false,
+  onChangeThreshold,
+  compact = false,
 }: {
   alertsEnabled: boolean;
+  threshold: AlertThreshold;
   onToggle: () => void;
-  fullWidth?: boolean;
+  onChangeThreshold: (next: AlertThreshold) => void;
+  compact?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={alertsEnabled}
-      title={
-        alertsEnabled
-          ? 'Alerts active while MASX is open (click to turn off)'
-          : 'Get browser alert while MASX is open if AQI crosses 300'
-      }
-      className={`inline-flex items-center justify-center gap-1.5 border text-xs font-semibold transition ${
-        fullWidth ? 'w-full rounded-xl px-3 py-2' : 'rounded-full px-2.5 py-1'
-      } ${
-        alertsEnabled
-          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-      }`}
-    >
-      {alertsEnabled ? (
-        <BellRing className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-      ) : (
-        <Bell className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-      )}
-      <span className={fullWidth ? 'inline' : 'hidden sm:inline'}>
-        {alertsEnabled ? 'Alerts On' : 'Enable Smog Alerts'}
-      </span>
-    </button>
+    <div className={`flex items-center gap-1.5 ${compact ? '' : 'w-full'}`}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={alertsEnabled}
+        title={
+          alertsEnabled
+            ? `Alerts active at AQI ${threshold}+ while MASX is open (click to turn off)`
+            : `Get browser alert while MASX is open if AQI crosses ${threshold}`
+        }
+        className={`inline-flex shrink-0 items-center justify-center gap-1.5 border text-xs font-semibold transition ${
+          compact ? 'rounded-full px-2.5 py-1' : 'rounded-xl px-2.5 py-1.5'
+        } ${
+          alertsEnabled
+            ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+        }`}
+      >
+        {alertsEnabled ? (
+          <BellRing className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        ) : (
+          <Bell className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+        )}
+        <span className={compact ? 'hidden sm:inline' : 'inline'}>
+          {alertsEnabled ? 'Alerts On' : 'Smog Alerts'}
+        </span>
+      </button>
+
+      <select
+        aria-label="Smog alert threshold"
+        value={threshold}
+        onChange={(e) => {
+          const parsed = Number.parseInt(e.target.value, 10);
+          if ((VALID_ALERT_THRESHOLDS as readonly number[]).includes(parsed)) {
+            onChangeThreshold(parsed as AlertThreshold);
+          }
+        }}
+        className={`min-w-0 border border-slate-200 bg-white font-semibold text-slate-700 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 ${
+          compact
+            ? 'rounded-full px-2 py-1 text-[11px]'
+            : 'flex-1 rounded-xl px-2 py-1.5 text-[11px]'
+        }`}
+      >
+        {ALERT_THRESHOLD_OPTIONS.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -142,10 +182,30 @@ const NAV_ITEMS: Array<{
   { id: 'share', label: 'Share Card', mobileLabel: 'Share', icon: Share2 },
 ];
 
-const ALERTS_ENABLED_KEY = 'masx_alerts_enabled';
-const ALERTS_LAST_SENT_KEY = 'masx_alerts_last_sent';
 const ALERT_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 const ALERT_THROTTLE_MS = 60 * 60 * 1000;
+
+function readAlertThreshold(): AlertThreshold {
+  if (typeof window === 'undefined') return 300;
+  try {
+    const raw = localStorage.getItem(ALERTS_THRESHOLD_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 300;
+    return (VALID_ALERT_THRESHOLDS as readonly number[]).includes(parsed)
+      ? (parsed as AlertThreshold)
+      : 300;
+  } catch {
+    return 300;
+  }
+}
+
+function saveAlertThreshold(threshold: AlertThreshold): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ALERTS_THRESHOLD_KEY, String(threshold));
+  } catch {
+    // Ignore restricted storage.
+  }
+}
 
 function readAlertsEnabled(): boolean {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
@@ -210,6 +270,7 @@ export function TopBar({
   const [isSearching, setIsSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [alertsEnabled, setAlertsEnabled] = useState<boolean>(readAlertsEnabled);
+  const [alertThreshold, setAlertThreshold] = useState<AlertThreshold>(readAlertThreshold);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const notificationsSupported =
@@ -220,11 +281,18 @@ export function TopBar({
     aqi,
     category,
     cityName: currentCity.name,
+    alertThreshold,
   });
   latestReadingsRef.current = {
     aqi,
     category,
     cityName: currentCity.name,
+    alertThreshold,
+  };
+
+  const handleChangeAlertThreshold = (next: AlertThreshold) => {
+    setAlertThreshold(next);
+    saveAlertThreshold(next);
   };
 
   useEffect(() => {
@@ -264,16 +332,20 @@ export function TopBar({
     const checkAndNotify = () => {
       try {
         if (Notification.permission !== 'granted') return;
-        const { aqi: liveAqi, category: liveCategory, cityName } =
-          latestReadingsRef.current;
-        if (liveAqi <= 300) return;
+        const {
+          aqi: liveAqi,
+          category: liveCategory,
+          cityName,
+          alertThreshold: threshold,
+        } = latestReadingsRef.current;
+        if (liveAqi < threshold) return;
 
         const now = Date.now();
         const lastSent = readLastAlertSentMs();
         if (now - lastSent < ALERT_THROTTLE_MS) return;
 
         new Notification(`MASX Smog Alert — ${cityName}`, {
-          body: `${cityName} CPCB AQI reached ${liveAqi} (${liveCategory}). Keep windows shut and use an N95 outdoors.`,
+          body: `${cityName} CPCB AQI reached ${liveAqi} (${liveCategory}), crossing your ${threshold}+ alert threshold. Keep windows shut and use an N95 outdoors.`,
         });
         saveLastAlertSentMs(now);
       } catch {
@@ -283,7 +355,7 @@ export function TopBar({
 
     const intervalId = window.setInterval(checkAndNotify, ALERT_CHECK_INTERVAL_MS);
     return () => window.clearInterval(intervalId);
-  }, [alertsEnabled, notificationsSupported]);
+  }, [alertsEnabled, alertThreshold, notificationsSupported]);
 
   const handleToggleAlerts = async () => {
     if (!notificationsSupported) {
@@ -303,10 +375,14 @@ export function TopBar({
       if (permission === 'granted') {
         setAlertsEnabled(true);
         saveAlertsEnabled(true);
-        const { aqi: liveAqi, category: liveCategory, cityName } =
-          latestReadingsRef.current;
+        const {
+          aqi: liveAqi,
+          category: liveCategory,
+          cityName,
+          alertThreshold: threshold,
+        } = latestReadingsRef.current;
         new Notification('MASX Alerts Active', {
-          body: `${cityName} CPCB AQI is ${liveAqi} (${liveCategory}). We'll alert you while MASX is open if air crosses 300.`,
+          body: `${cityName} CPCB AQI is ${liveAqi} (${liveCategory}). We'll alert you while MASX is open if air crosses ${threshold}.`,
         });
         saveLastAlertSentMs(Date.now());
       } else {
@@ -382,14 +458,15 @@ export function TopBar({
             })}
           </nav>
 
-          {/* Bottom: Compact AI Status Pill + Smog Alerts Toggle */}
+          {/* Bottom: Compact AI Status Pill + Smog Alerts Toggle + Threshold */}
           <div className="space-y-2.5 border-t border-slate-100 bg-slate-50/70 p-4">
             <StatusPill aiStatus={aiStatus} isFallbackData={isFallbackData} />
             {notificationsSupported && (
-              <AlertsToggleButton
+              <SmogAlertsControls
                 alertsEnabled={alertsEnabled}
+                threshold={alertThreshold}
                 onToggle={() => void handleToggleAlerts()}
-                fullWidth
+                onChangeThreshold={handleChangeAlertThreshold}
               />
             )}
           </div>
@@ -403,11 +480,14 @@ export function TopBar({
               {/* Mobile Top Row (< md): Brand + Alerts + AI Status */}
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 md:hidden">
                 <BrandBadge onNavigate={onNavigate} compact />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {notificationsSupported && (
-                    <AlertsToggleButton
+                    <SmogAlertsControls
                       alertsEnabled={alertsEnabled}
+                      threshold={alertThreshold}
                       onToggle={() => void handleToggleAlerts()}
+                      onChangeThreshold={handleChangeAlertThreshold}
+                      compact
                     />
                   )}
                   <StatusPill aiStatus={aiStatus} isFallbackData={isFallbackData} />

@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CPCB_CATEGORY_META, POLLUTANT_LABELS } from '../lib/aqi';
+import {
+  extractIstHour,
+  getCurrentIstHour,
+  getWindowStatus,
+  getWorstWindowSubtitle,
+} from '../lib/health';
 import type { AirQualitySnapshot, CpcbCategory, PollutantKey } from '../lib/types';
 import { ExpandableDetail } from './ExpandableDetail';
 
@@ -165,6 +171,28 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
 
   const coMgM3 = (pollutants.carbon_monoxide_ugm3 / 1000).toFixed(2);
   const deltaSign = tomorrowOutlook.delta > 0 ? '+' : '';
+
+  const currentIstHour = getCurrentIstHour();
+  const bestStartHour = extractIstHour(safeWindow.bestWindow.startTime);
+  const bestEndHour = (extractIstHour(safeWindow.bestWindow.endTime) + 1) % 24;
+  const bestStatus = getWindowStatus(bestStartHour, bestEndHour, currentIstHour);
+
+  const worstStartHour = extractIstHour(safeWindow.worstWindow.startTime);
+  const worstEndHour = (extractIstHour(safeWindow.worstWindow.endTime) + 1) % 24;
+  const worstStatus = getWindowStatus(worstStartHour, worstEndHour, currentIstHour);
+  const dynamicSubtitle = getWorstWindowSubtitle(worstStartHour);
+
+  const bestStatusCopy =
+    bestStatus === 'active'
+      ? 'Open now — cleanest hours to air out rooms'
+      : 'Best hours to open windows & air out rooms';
+
+  const worstStatusCopy =
+    worstStatus === 'active'
+      ? 'Active now — keep doors & windows shut'
+      : worstStatus === 'upcoming'
+        ? `Upcoming — shut doors & windows before ${safeWindow.worstWindow.startLabel}`
+        : 'Peak smog window — keep doors & windows shut during these hours';
 
   return (
     <section
@@ -337,9 +365,12 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
             {cpcb.grapStage ? (
               <div className="rounded-lg border border-slate-200 bg-white p-2">
                 <div className="font-semibold text-slate-800">
-                  CAQM Nov 2025 {cpcb.grapStage.label}
+                  CAQM Sept 2026 {cpcb.grapStage.label}
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-600">{cpcb.grapStage.summary}</p>
+                <p className="mt-1 text-[11px] text-slate-600">
+                  Citizen Charter: Skip open waste burning, avoid coal/wood heating, report dust/smoke violations, and switch to public transport or carpooling.
+                </p>
                 <p className="mt-0.5 text-[10px] text-slate-400">{cpcb.grapStage.note}</p>
               </div>
             ) : (
@@ -430,7 +461,7 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
                 Best Time to Open Windows
               </p>
               <p className="mt-0.5 text-xs text-slate-500">
-                Cold morning air traps smoke near the ground.
+                {dynamicSubtitle}
               </p>
             </div>
           </div>
@@ -440,7 +471,7 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  <span>✅ Best Time to Open Windows</span>
+                  <span>Best Time to Open Windows</span>
                 </span>
                 <span
                   className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-slate-950"
@@ -454,7 +485,7 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
               </div>
               <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-emerald-800">
-                  Safest hours for fresh air & walks
+                  {bestStatusCopy}
                 </span>
                 <button
                   type="button"
@@ -471,7 +502,7 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-900">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600" />
-                  <span>⚠ Worst Time (Smog Trap)</span>
+                  <span>Worst Time (Smog Trap)</span>
                 </span>
                 <span
                   className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
@@ -484,7 +515,7 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
                 {safeWindow.worstWindow.rangeLabel}
               </div>
               <div className="mt-0.5 text-xs text-red-800">
-                Keep doors & windows closed now
+                {worstStatusCopy}
               </div>
             </div>
           </div>
@@ -493,10 +524,10 @@ export function HeroCards({ snapshot }: HeroCardsProps) {
         <ExpandableDetail label="Details" className="mt-3">
           <div className="space-y-1.5">
             <p className="font-semibold text-slate-800">
-              Winter Temperature Inversion Science
+              Diurnal Smog &amp; Inversion Science
             </p>
             <p>
-              Overnight cooling collapses the atmospheric mixing layer to ~80–150m, trapping vehicle and stove smoke at street level until afternoon sun warms the air.
+              {dynamicSubtitle} Shallow atmospheric mixing (~80–150m during stagnant hours) traps vehicle and stove smoke near street level until wind or daytime warming disperses it.
             </p>
             <p className="tabular-nums text-slate-700">
               Best window avg PM2.5: <span className="font-semibold">{safeWindow.bestWindow.avgPm25} µg/m³</span> · Worst window avg PM2.5:{' '}

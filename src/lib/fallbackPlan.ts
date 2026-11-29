@@ -29,7 +29,7 @@ export function generateFallbackPlan(ctx: PlanContextPayload): FamilyActionPlan 
       title: morningRatioHigh
         ? `Keep windows shut during ${ctx.worstWindow}`
         : 'Skip early morning walks outside today',
-      detail: `Cold morning air traps smoke near the ground (${ctx.worstWindow}, avg ${ctx.worstWindowAvgPm25} µg/m³). Keep main doors and windows closed.`,
+      detail: `High pollution traps smoke near ground level (${ctx.worstWindow}, avg ${ctx.worstWindowAvgPm25} µg/m³). Keep main doors and windows closed.`,
       impactTag: 'Avoids worst smoke',
     },
     {

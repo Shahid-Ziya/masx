@@ -1,22 +1,24 @@
-import { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   Baby,
   Footprints,
   Shirt,
-  Square,
-  Volume2,
   Wind,
 } from 'lucide-react';
 import { ExpandableDetail } from '../components/ExpandableDetail';
 import { HeroCards } from '../components/HeroCards';
 import { SmogCurve } from '../components/SmogCurve';
-import { extractIstHour } from '../lib/health';
-import type { AirQualitySnapshot, FamilyActionPlan } from '../lib/types';
+import {
+  ACTIVITY_TIME_BOUNDS,
+  extractIstHour,
+  findBestActivityWindow,
+  getCurrentIstHour,
+  getWindowStatus,
+} from '../lib/health';
+import type { AirQualitySnapshot, VentilationWindow } from '../lib/types';
 
 interface TodayPageProps {
   snapshot: AirQualitySnapshot;
-  plan: FamilyActionPlan;
 }
 
 type DecisionTone = 'green' | 'amber' | 'red';
@@ -31,38 +33,68 @@ interface DecisionTile {
   icon: typeof Wind;
 }
 
-function getCurrentIstHour(): number {
-  try {
-    const formatted = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Kolkata',
-      hour: 'numeric',
-      hourCycle: 'h23',
-    }).format(new Date());
-    const parsed = Number.parseInt(formatted, 10);
-    if (Number.isFinite(parsed)) {
-      return parsed === 24 ? 0 : Math.max(0, Math.min(23, parsed));
-    }
-  } catch {
-    // Fallback to fixed UTC+5:30 offset.
-  }
-  const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
-  return ist.getUTCHours();
+function isHourInVentilationWindow(hour: number, win: VentilationWindow): boolean {
+  const startH = extractIstHour(win.startTime);
+  const endH = (extractIstHour(win.endTime) + 1) % 24;
+  return getWindowStatus(startH, endH, hour) === 'active';
 }
 
-function isHourInWindow(hour: number, startTime: string, spanHours = 3): boolean {
-  const start = extractIstHour(startTime);
-  for (let i = 0; i < spanHours; i++) {
-    if ((start + i) % 24 === hour) return true;
-  }
-  return false;
+function getVentilationWindowStatus(hour: number, win: VentilationWindow) {
+  const startH = extractIstHour(win.startTime);
+  const endH = (extractIstHour(win.endTime) + 1) % 24;
+  return getWindowStatus(startH, endH, hour);
 }
 
 function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
   const aqi = snapshot.cpcb.aqi;
   const currentHour = getCurrentIstHour();
-  const inSafeWindow = isHourInWindow(currentHour, snapshot.safeWindow.bestWindow.startTime);
-  const inWorstWindow = isHourInWindow(currentHour, snapshot.safeWindow.worstWindow.startTime);
-  const bestLabel = snapshot.safeWindow.bestWindow.rangeLabel;
+
+  const windowsBest = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.openWindows,
+    3,
+  );
+  const walkMorning = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.morningWalk,
+    3,
+  );
+  const walkEvening = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.eveningWalk,
+    3,
+  );
+  const walkBest =
+    walkMorning.avgPm25 <= walkEvening.avgPm25 ? walkMorning : walkEvening;
+
+  const kidsMorning = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.kidsMorning,
+    3,
+  );
+  const kidsAfternoon = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.kidsAfternoon,
+    3,
+  );
+  const kidsBest =
+    kidsMorning.avgPm25 <= kidsAfternoon.avgPm25 ? kidsMorning : kidsAfternoon;
+
+  const balconyBest = findBestActivityWindow(
+    snapshot.hourly24,
+    ACTIVITY_TIME_BOUNDS.balcony,
+    3,
+  );
+
+  const windowsStatus = getVentilationWindowStatus(currentHour, windowsBest);
+  const inWindowsSafe = windowsStatus === 'active';
+  const inWalkSafe = isHourInVentilationWindow(currentHour, walkBest);
+  const inKidsSafe = isHourInVentilationWindow(currentHour, kidsBest);
+  const inWorstWindow = isHourInVentilationWindow(
+    currentHour,
+    snapshot.safeWindow.worstWindow,
+  );
+
   const worstLabel = snapshot.safeWindow.worstWindow.rangeLabel;
   const pm25Fixed = snapshot.pollutants.pm2_5.toFixed(0);
 
@@ -74,8 +106,8 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Open Windows?',
         verdict: 'Safe Now',
         tone: 'green',
-        summary: 'Fresh cross-ventilation is safe across the day.',
-        detail: `Current CPCB AQI is ${aqi} (${snapshot.cpcb.category}). Cleanest window is ${bestLabel}.`,
+        summary: `Fresh cross-ventilation is safe (best daytime slot: ${windowsBest.rangeLabel}).`,
+        detail: `Current CPCB AQI is ${aqi} (${snapshot.cpcb.category}). Daytime ventilation window (${windowsBest.rangeLabel}) averages ${windowsBest.avgPm25} µg/m³.`,
         icon: Wind,
       },
       {
@@ -83,8 +115,8 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Kids Outdoor Play?',
         verdict: 'Safe Now',
         tone: 'green',
-        summary: 'Normal park time and school sports are safe.',
-        detail: `At AQI ${aqi} (${snapshot.cpcb.category}), outdoor play poses low smoke risk.`,
+        summary: `Normal park play is safe (best slots: ${kidsBest.rangeLabel}).`,
+        detail: `Late morning (${kidsMorning.rangeLabel}) & late afternoon (${kidsAfternoon.rangeLabel}) are both low-risk at AQI ${aqi}.`,
         icon: Baby,
       },
       {
@@ -92,8 +124,8 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Walk or Jog?',
         verdict: 'Safe Now',
         tone: 'green',
-        summary: 'Morning or afternoon outdoor exercise is safe.',
-        detail: `Current PM2.5 is ${pm25Fixed} µg/m³. Prefer green streets away from traffic signals.`,
+        summary: `Morning (${walkMorning.rangeLabel}) or evening (${walkEvening.rangeLabel}) walks are safe.`,
+        detail: `Current PM2.5 is ${pm25Fixed} µg/m³. Prefer green inner lanes away from traffic signals.`,
         icon: Footprints,
       },
       {
@@ -101,47 +133,53 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Balcony / Drying Clothes?',
         verdict: 'Safe Now',
         tone: 'green',
-        summary: 'Good air for sun-drying laundry outdoors.',
-        detail: `Dust and smoke levels are low enough to dry clothes and bedding outside cleanly.`,
+        summary: `Good daytime air (${balconyBest.rangeLabel}) for outdoor drying.`,
+        detail: `Dust and smoke levels are low enough to dry clothes and bedding outside cleanly between 9:00 AM and 5:00 PM.`,
         icon: Shirt,
       },
     ];
   }
 
-  // Band 2: Moderate (AQI 101-200) -> Activity-specific IST-aware verdicts
+  // Band 2: Moderate (AQI 101-200) -> Activity-specific IST-aware verdicts within whole-hour bounds
   if (aqi <= 200) {
     return [
       {
         id: 'windows',
         question: 'Open Windows?',
-        verdict: inSafeWindow ? 'Open Now' : `Wait for ${bestLabel}`,
-        tone: inSafeWindow ? 'green' : 'amber',
-        summary: inSafeWindow
-          ? 'Best fresh-air hour now — open for 20–30 minutes.'
-          : `Keep shut outside ${bestLabel} to limit indoor dust buildup.`,
-        detail: `Current CPCB AQI is ${aqi} (${snapshot.cpcb.category}). Your cleanest 3-hour window is ${bestLabel} (avg ${snapshot.safeWindow.bestWindow.avgPm25} µg/m³).`,
+        verdict: inWindowsSafe
+          ? 'Open Now'
+          : windowsStatus === 'passed'
+            ? `Next: ${windowsBest.rangeLabel}`
+            : `Wait for ${windowsBest.rangeLabel}`,
+        tone: inWindowsSafe ? 'green' : 'amber',
+        summary: inWindowsSafe
+          ? `Best fresh-air hour now — open for 20–30 minutes.`
+          : windowsStatus === 'passed'
+            ? `Daytime window passed — next cleanest slot is ${windowsBest.rangeLabel}.`
+            : `Open between ${windowsBest.rangeLabel} to limit indoor dust buildup.`,
+        detail: `Current CPCB AQI is ${aqi} (${snapshot.cpcb.category}). Cleanest daytime window inside 10:00 AM – 5:00 PM is ${windowsBest.rangeLabel} (avg ${windowsBest.avgPm25} µg/m³).`,
         icon: Wind,
       },
       {
         id: 'kids',
         question: 'Kids Outdoor Play?',
-        verdict: inSafeWindow ? 'Safe Now' : `Prefer ${bestLabel}`,
-        tone: inSafeWindow ? 'green' : 'amber',
-        summary: inSafeWindow
-          ? 'Cleanest afternoon stretch now — fine for normal play.'
-          : `Best to shift park time to ${bestLabel}.`,
-        detail: `Moderate air (${aqi} AQI) is safer during warmer hours (${bestLabel}) than during smoky ${worstLabel}.`,
+        verdict: inKidsSafe ? 'Safe Now' : `Prefer ${kidsBest.rangeLabel}`,
+        tone: inKidsSafe ? 'green' : 'amber',
+        summary: inKidsSafe
+          ? 'Clean kids play hour now — fine for normal park time.'
+          : `Best park play slots today: ${kidsBest.rangeLabel}.`,
+        detail: `Kids play bounds check late morning (${kidsMorning.rangeLabel}, avg ${kidsMorning.avgPm25} µg/m³) vs late afternoon (${kidsAfternoon.rangeLabel}, avg ${kidsAfternoon.avgPm25} µg/m³).`,
         icon: Baby,
       },
       {
         id: 'walk',
         question: 'Walk or Jog?',
-        verdict: inSafeWindow ? 'Good to Go' : 'Light Walk Only',
-        tone: inSafeWindow ? 'green' : 'amber',
-        summary: inSafeWindow
-          ? 'Optimal window now for brisk walks or exercise.'
-          : `Skip heavy sprints right now; best air is ${bestLabel}.`,
-        detail: `Moderate PM2.5 (${pm25Fixed} µg/m³) peaks around ${worstLabel}. Walk on leafy inner lanes rather than main roads.`,
+        verdict: inWalkSafe ? 'Good to Go' : 'Light Walk Only',
+        tone: inWalkSafe ? 'green' : 'amber',
+        summary: inWalkSafe
+          ? 'Optimal walk hour now — stick to green inner lanes.'
+          : `Prefer ${walkBest.rangeLabel} for cleaner outdoor walks.`,
+        detail: `Morning walk (${walkMorning.rangeLabel}, avg ${walkMorning.avgPm25} µg/m³) vs evening walk (${walkEvening.rangeLabel}, avg ${walkEvening.avgPm25} µg/m³). Peak haze occurs around ${worstLabel}.`,
         icon: Footprints,
       },
       {
@@ -149,8 +187,8 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Balcony / Drying Clothes?',
         verdict: 'Safe Now',
         tone: 'green',
-        summary: 'Safe for balcony drying; clothes do not breathe.',
-        detail: `At Moderate AQI (${aqi}), outdoor fabric drying is fine. Just bring laundry in before heavy night fog/smog after 8 PM.`,
+        summary: `Safe outdoors between ${balconyBest.rangeLabel}; clothes do not breathe.`,
+        detail: `At Moderate AQI (${aqi}), outdoor laundry drying in 9:00 AM – 5:00 PM (${balconyBest.rangeLabel}) is fine. Collect before late-evening smog.`,
         icon: Shirt,
       },
     ];
@@ -162,32 +200,32 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
       {
         id: 'windows',
         question: 'Open Windows?',
-        verdict: `Only ${bestLabel}`,
+        verdict: `Only ${windowsBest.rangeLabel}`,
         tone: 'amber',
-        summary: `Ventilate briefly during ${bestLabel} (max 15–20 min).`,
-        detail: `Poor air (${aqi} AQI) raises indoor PM2.5 quickly outside the afternoon mixing window.`,
+        summary: `Ventilate briefly during ${windowsBest.rangeLabel} (max 15–20 min).`,
+        detail: `Poor air (${aqi} AQI) raises indoor PM2.5 quickly outside ${windowsBest.rangeLabel} (10:00 AM – 5:00 PM window).`,
         icon: Wind,
       },
       {
         id: 'kids',
         question: 'Kids Outdoor Play?',
-        verdict: inWorstWindow ? 'Avoid Outdoors' : `Keep Short in ${bestLabel}`,
+        verdict: inWorstWindow ? 'Avoid Outdoors' : `Keep Short in ${kidsBest.rangeLabel}`,
         tone: inWorstWindow ? 'red' : 'amber',
         summary: inWorstWindow
           ? `Peak smog window (${worstLabel}) — play indoors right now.`
-          : `Short gentle play only during ${bestLabel}; rest indoors otherwise.`,
-        detail: `Children inhale more fine PM2.5 per kg than adults during running. Keep water breaks frequent.`,
+          : `Short gentle play only during ${kidsBest.rangeLabel}; rest indoors otherwise.`,
+        detail: `Comparing kids slots: ${kidsMorning.rangeLabel} vs ${kidsAfternoon.rangeLabel}. Keep intense running short with water breaks.`,
         icon: Baby,
       },
       {
         id: 'walk',
         question: 'Walk or Jog?',
-        verdict: inWorstWindow ? 'Avoid Outdoors' : `Keep Short in ${bestLabel}`,
+        verdict: inWorstWindow ? 'Avoid Outdoors' : `Keep Short in ${walkBest.rangeLabel}`,
         tone: inWorstWindow ? 'red' : 'amber',
         summary: inWorstWindow
           ? `Worst smog hour (${worstLabel}) — skip outdoor workouts.`
-          : `Stick to light walking in ${bestLabel}; avoid intense jogging.`,
-        detail: `At ${aqi} AQI (${snapshot.cpcb.category}), heavy mouth-breathing pulls PM2.5 deeper. Wear a fitted N95 on busy roads.`,
+          : `Stick to light walking in ${walkBest.rangeLabel}; avoid intense jogging.`,
+        detail: `At ${aqi} AQI (${snapshot.cpcb.category}), heavy mouth-breathing pulls PM2.5 deeper. Prefer ${walkBest.rangeLabel} and wear a fitted N95 on busy roads.`,
         icon: Footprints,
       },
       {
@@ -195,8 +233,8 @@ function buildDecisionTiles(snapshot: AirQualitySnapshot): DecisionTile[] {
         question: 'Balcony / Drying Clothes?',
         verdict: 'Bring in by evening',
         tone: 'amber',
-        summary: `Use afternoon sun (${bestLabel}) & collect before sunset.`,
-        detail: `Avoid overnight balcony drying during ${worstLabel}, when trapped inversion soot settles onto damp fabric.`,
+        summary: `Dry between ${balconyBest.rangeLabel} & collect before 5:00 PM.`,
+        detail: `Avoid leaving damp laundry outside past 5:00 PM or during ${worstLabel}, when trapped inversion soot settles onto wet fabric.`,
         icon: Shirt,
       },
     ];
@@ -264,50 +302,7 @@ const TONE_CLASSES: Record<
   },
 };
 
-export function TodayPage({ snapshot, plan }: TodayPageProps) {
-  const [isSpeaking, setIsSpeaking] = useState(false);
-
-  const speechSupported =
-    typeof window !== 'undefined' && 'speechSynthesis' in window;
-
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // Ignore cleanup errors.
-        }
-      }
-    };
-  }, []);
-
-  const toggleVoiceBriefing = () => {
-    if (!speechSupported) return;
-    try {
-      if (isSpeaking) {
-        window.speechSynthesis.cancel();
-        setIsSpeaking(false);
-        return;
-      }
-
-      window.speechSynthesis.cancel();
-      const topAction = plan.dailyChecklist[0]?.title ?? 'wear a fitted N95 outdoors';
-      const script = `${snapshot.city.name} air quality update from MASX. Today's CPCB AQI is ${snapshot.cpcb.aqi}, which is ${snapshot.cpcb.category}. Breathing this air all day equals about ${snapshot.cigarettesPerDay} cigarettes. Your safest time to open windows or step out is ${snapshot.safeWindow.bestWindow.rangeLabel}. Top step for your family: ${topAction}.`;
-
-      const utterance = new SpeechSynthesisUtterance(script);
-      utterance.lang = 'en-IN';
-      utterance.rate = 0.98;
-      utterance.onend = () => setIsSpeaking(false);
-      utterance.onerror = () => setIsSpeaking(false);
-
-      setIsSpeaking(true);
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setIsSpeaking(false);
-    }
-  };
-
+export function TodayPage({ snapshot }: TodayPageProps) {
   const decisionTiles = buildDecisionTiles(snapshot);
   const showGrapBanner = snapshot.cpcb.aqi > 400;
   const grapStageRoman = snapshot.cpcb.aqi > 450 ? 'IV' : 'III';
@@ -319,49 +314,39 @@ export function TodayPage({ snapshot, plan }: TodayPageProps) {
         <div
           role="alert"
           data-testid="grap-emergency-banner"
-          className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-600 px-5 py-4 text-white shadow-sm"
+          className="rounded-2xl border border-red-300 bg-red-600 px-5 py-4 text-white shadow-sm"
         >
-          <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0" />
-          <p className="text-sm font-semibold leading-snug">
-            CAQM GRAP Stage {grapStageRoman} Threshold: Severe smog. Expect WFH advisories and hybrid school orders — verify official CAQM notifications.
-          </p>
+          <div className="flex items-start gap-3">
+            <AlertOctagon className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold leading-snug">
+                CAQM Revised GRAP (29 Sept 2026) Stage {grapStageRoman} Threshold: Severe smog. Expect WFH advisories and hybrid school orders — verify official CAQM notifications.
+              </p>
+              <ExpandableDetail
+                label="Citizen Charter Do's & Don'ts"
+                className="mt-2.5"
+                buttonClassName="inline-flex items-center gap-1 rounded-lg border border-white/30 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white/40"
+              >
+                <p className="font-semibold text-slate-900">
+                  Official CAQM Citizen Charter (Revised Schedule, 29 Sept 2026)
+                </p>
+                <p className="mt-1 text-slate-700">
+                  Skip open waste burning, avoid coal/wood heating, report dust/smoke violations, and switch to public transport or carpooling.
+                </p>
+              </ExpandableDetail>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Top Action Header with 1-Click Voice Briefing */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
-            Today's Air Quality in {snapshot.city.name}
-          </h2>
-          <p className="text-xs text-slate-600">
-            Official CPCB NAQI numbers, daily smoke equivalence, and safe fresh-air timings.
-          </p>
-        </div>
-
-        {speechSupported && (
-          <button
-            type="button"
-            onClick={toggleVoiceBriefing}
-            className={`inline-flex items-center justify-center gap-2 self-start rounded-xl border px-4 py-2 text-xs font-semibold shadow-2xs transition sm:self-auto ${
-              isSpeaking
-                ? 'border-red-300 bg-red-50 text-red-800 hover:bg-red-100'
-                : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
-            }`}
-          >
-            {isSpeaking ? (
-              <>
-                <Square className="h-3.5 w-3.5 fill-current" />
-                <span>Stop Voice Briefing</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="h-4 w-4 text-emerald-600" />
-                <span>Play 20s Voice Briefing</span>
-              </>
-            )}
-          </button>
-        )}
+      {/* Top Page Heading */}
+      <div>
+        <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+          Today's Air Quality in {snapshot.city.name}
+        </h2>
+        <p className="text-xs text-slate-600">
+          Official CPCB NAQI numbers, daily smoke equivalence, and safe fresh-air timings.
+        </p>
       </div>
 
       {/* Hero Grid */}

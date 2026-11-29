@@ -1,7 +1,18 @@
+# Dependencies & build output
 node_modules
 dist
-.env.local
-.env*.local
+
+# Local environment & API keys (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Vercel & local tooling metadata
 .vercel
 
-.vercel
+# Certificates, private keys & OS/editor noise
+*.pem
+*.key
+*.log
+.DS_Store
+Thumbs.db
